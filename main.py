@@ -17,6 +17,14 @@ from semantic_kernel.contents.utils.author_role import AuthorRole
 from agents.factory import cargar_configuracion, crear_agentes
 from database.pb_client import PocketBaseClient
 
+from plugins.policy_tools import PolicyTools
+from plugins.action_tools import ActionTools
+from plugins.tenant_tools import TenantTools  # si ya lo creaste antes
+
+kernel.add_plugin(TenantTools(config_path="config/tenant_config.json"), plugin_name="tenant")
+kernel.add_plugin(PolicyTools(config_path="config/tenant_config.json"), plugin_name="policy")
+kernel.add_plugin(ActionTools(config_path="config/tenant_config.json"), plugin_name="action")
+
 
 def _azure_openai_config() -> Dict[str, str]:
     """Lee configuración de Azure OpenAI desde variables de entorno."""
