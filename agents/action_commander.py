@@ -1,5 +1,7 @@
 from semantic_kernel import Kernel
 from semantic_kernel.agents import ChatCompletionAgent
+from semantic_kernel.connectors.ai.open_ai import AzureChatPromptExecutionSettings
+from semantic_kernel.connectors.ai.function_choice_behavior import FunctionChoiceBehavior
 
 
 def crear_agente_action_commander(kernel: Kernel) -> ChatCompletionAgent:
@@ -20,8 +22,13 @@ PROCEDIMIENTO:
 REGLA:
 - Si no hay APPROVE, no ejecutes nada (y devuelve un JSON de error simple).
 """
+    settings = AzureChatPromptExecutionSettings(
+        function_choice_behavior=FunctionChoiceBehavior.Auto()
+    )
+    
     return ChatCompletionAgent(
         name="ActionCommander",
         instructions=instrucciones.strip(),
         kernel=kernel,
+        arguments=settings,
     )

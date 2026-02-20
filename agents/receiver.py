@@ -8,6 +8,8 @@ Agente Recepcionista (genérico): triaje y extracción de datos usando Tools Lay
 from typing import Any
 from semantic_kernel import Kernel
 from semantic_kernel.agents import ChatCompletionAgent
+from semantic_kernel.connectors.ai.open_ai import AzureChatPromptExecutionSettings
+from semantic_kernel.connectors.ai.function_choice_behavior import FunctionChoiceBehavior
 
 
 def crear_agente_recepcionista(kernel: Kernel) -> ChatCompletionAgent:
@@ -65,8 +67,13 @@ NOTAS:
 - missing_params debe quedar vacío cuando estés listo para handoff al orquestador.
 """
 
+    settings = AzureChatPromptExecutionSettings(
+        function_choice_behavior=FunctionChoiceBehavior.Auto()
+    )
+
     return ChatCompletionAgent(
         name="Recepcionista",
         instructions=instrucciones.strip(),
         kernel=kernel,
+        arguments=settings,
     )
