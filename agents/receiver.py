@@ -10,6 +10,8 @@ from semantic_kernel import Kernel
 from semantic_kernel.agents import ChatCompletionAgent
 from semantic_kernel.connectors.ai.open_ai import AzureChatPromptExecutionSettings
 from semantic_kernel.connectors.ai.function_choice_behavior import FunctionChoiceBehavior
+from semantic_kernel.functions.kernel_arguments import KernelArguments
+
 
 
 def crear_agente_recepcionista(kernel: Kernel) -> ChatCompletionAgent:
@@ -75,5 +77,5 @@ NOTAS:
         name="Recepcionista",
         instructions=instrucciones.strip(),
         kernel=kernel,
-        arguments=settings,
+        arguments=KernelArguments(settings=settings),
     )
