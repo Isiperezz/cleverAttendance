@@ -1,0 +1,3 @@
+pyautogen
+pocketbase
+python-dotenv

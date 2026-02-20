@@ -1,0 +1,25 @@
+{
+  "empresa": {
+    "nombre": "EcomWare B2B",
+    "tono": "profesional y claro"
+  },
+  "intenciones_usuario": [
+    "estado_pedido",
+    "facturacion",
+    "devolucion"
+  ],
+  "politicas_negocio": {
+    "escalamiento": {
+      "criterios": [
+        "queja_critica",
+        "sentimiento_muy_negativo",
+        "solicitud_legal"
+      ],
+      "mensaje": "El caso requiere revisión humana."
+    },
+    "respuesta_estandar": {
+      "saludo": "Gracias por contactar a soporte de EcomWare.",
+      "cierre": "¿Hay algo más en lo que pueda ayudarte?"
+    }
+  }
+}
