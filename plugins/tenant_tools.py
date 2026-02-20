@@ -9,7 +9,7 @@ from semantic_kernel.functions import kernel_function
 class TenantTools:
     """Tools para leer configuración y KB simple por tenant."""
 
-    def __init__(self, config_path: str = "config/config_ecommerce.json"):
+    def __init__(self, config_path: str = "config/ejemploinfo.json"):
         self._config_path = config_path
         self._cache: Optional[Dict[str, Any]] = None
 

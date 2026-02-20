@@ -13,7 +13,7 @@ class PolicyTools:
     Lee acciones/políticas desde el JSON del tenant.
     """
 
-    def __init__(self, config_path: str = "config/tenant_config.json"):
+    def __init__(self, config_path: str = "config/ejemploinfo.json"):
         self._config_path = config_path
         self._cache: Optional[Dict[str, Any]] = None
 
