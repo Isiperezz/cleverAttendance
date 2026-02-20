@@ -7,9 +7,8 @@ Guidelines for agentic coding agents working in this repository.
 ## Project Overview
 
 **Hermes OS** is a Python 3.13 multi-agent AI backend for B2B customer support.
-It orchestrates four `ChatCompletionAgent` instances (Recepcionista, Investigador,
-Supervisor, Resumidor) via Microsoft Semantic Kernel, backed by Azure OpenAI.
-PocketBase is the database layer.
+It uses Microsoft Semantic Kernel with Azure OpenAI and follows a multi-tenant
+orchestrator-driven architecture. PocketBase is the database layer.
 
 The codebase is entirely in **Spanish** — all identifiers, docstrings, comments,
 and user-facing strings must be written in Spanish.
@@ -19,20 +18,50 @@ and user-facing strings must be written in Spanish.
 ## Repository Layout
 
 ```
-main.py                          # Entry point — orchestration flow
-requirements.txt                 # Python dependencies (no build step needed)
+main.py                        # Legacy entry point (currently broken — see Known Issues)
+prueba_recepcionista.py        # Primary runnable harness: orchestrator-driven multi-agent loop
+requirements.txt               # Python dependencies (no build step needed)
 agents/
-  factory.py                     # crear_agentes(), _crear_kernel()
-  recepcionista.py               # Alternative Recepcionista implementation (not used by main.py)
+  factory.py                   # crear_agentes(), _crear_kernel() — legacy 4-agent flat chat
+  receiver.py                  # crear_agente_recepcionista() — triaje multi-tenant
+  orchestrator.py              # crear_agente_orchestrator() — routing logic
+  action_supervisor.py         # crear_agente_action_supervisor() — policy validation
+  action_commander.py          # crear_agente_action_commander() — action execution
 plugins/
-  ecommerce_plugin.py            # Semantic Kernel tools (@kernel_function)
+  ecommerce_plugin.py          # Legacy EcommercePlugin with @kernel_function tools (simulated)
+  tenant_tools.py              # TenantTools: get_tenant_config, kb_lookup
+  policy_tools.py              # PolicyTools: validate_action_policy (deterministic)
+  action_tools.py              # ActionTools: execute_action (mock or real HTTP)
 database/
-  pb_client.py                   # PocketBaseClient wrapper
+  pb_client.py                 # PocketBaseClient wrapper
 config/
-  config_ecommerce.json          # Domain config: empresa, politicas_negocio, intenciones_usuario
-ejemploinfo.json                 # Design-reference schema (multi-tenant prototype, not consumed by code)
-prueba_agente_recepcionista.py   # Manual test harness for agents/recepcionista.py
+  config_ecommerce.json        # Legacy domain config used by factory.py / main.py
+  ejemploinfo.json             # Live multi-tenant config consumed by all three plugin tools
 ```
+
+### Architecture Note
+
+Two architectures coexist:
+
+- **Legacy** (`factory.py` + `main.py`): flat `AgentGroupChat` with 4 agents
+  (Recepcionista, Investigador, Supervisor, Resumidor), reads `config_ecommerce.json`.
+  `main.py` is currently broken (see Known Issues below).
+
+- **Active** (`receiver.py`, `orchestrator.py`, `action_supervisor.py`,
+  `action_commander.py` + `prueba_recepcionista.py`): Orchestrator routes between
+  agents in a loop, multi-tenant, reads `config/ejemploinfo.json` via plugin tools.
+  **This is the only currently runnable path.**
+
+---
+
+## Known Issues
+
+- **`main.py` crashes on import**: lines 24–26 call `kernel.add_plugin(...)` at module
+  level before `kernel` is defined. Also references `config/tenant_config.json` which
+  does not exist. Do not run `main.py` without fixing these first.
+- **`AZURE_OPENAI_DEPLOYMENT`** (needed by `factory.py`) is absent from `.env`.
+  Only `AZURE_OPENAI_DEPLOYMENT_NAME` (used by `prueba_recepcionista.py`) is set.
+- **`requests`** is not listed in `requirements.txt` but is imported by `action_tools.py`.
 
 ---
 
@@ -42,46 +71,48 @@ prueba_agente_recepcionista.py   # Manual test harness for agents/recepcionista.
 python -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env .env.bak                  # Back up .env before editing — no .env.example exists
+pip install requests              # missing from requirements.txt — install manually
+cp .env .env.bak                  # no .env.example exists; back up before editing
 ```
 
 ---
 
 ## Running the Project
 
+Primary interactive harness (orchestrator-driven architecture):
+
+```bash
+python prueba_recepcionista.py
+```
+
+Legacy entry point (requires fixing `main.py` first):
+
 ```bash
 python main.py
 ```
-
-Manual interactive test for the Recepcionista agent:
-
-```bash
-python prueba_agente_recepcionista.py
-```
-
-Note: `prueba_agente_recepcionista.py` reads `AZURE_OPENAI_DEPLOYMENT_NAME`
-(not `AZURE_OPENAI_DEPLOYMENT` as `main.py` does). Both must be set if running both.
 
 ---
 
 ## Environment Variables
 
-All secrets are read from `.env` via `python-dotenv`. Use `os.getenv("VAR", "")` — never hard-code credentials.
+All secrets are read from `.env` via `python-dotenv`. Use `os.getenv("VAR", "")` —
+never hard-code credentials.
 
-| Variable                    | Description                          | Used by                    |
-|-----------------------------|--------------------------------------|----------------------------|
-| `AZURE_OPENAI_ENDPOINT`     | Azure OpenAI resource endpoint URL   | main.py, factory.py        |
-| `AZURE_OPENAI_API_KEY`      | Azure OpenAI API key                 | main.py, factory.py        |
-| `AZURE_OPENAI_DEPLOYMENT`   | Model deployment name                | main.py, factory.py        |
-| `AZURE_OPENAI_API_VERSION`  | API version (e.g. `2024-02-01`)      | main.py, factory.py        |
-| `POCKETBASE_URL`            | PocketBase instance base URL         | main.py                    |
-| `AZURE_OPENAI_DEPLOYMENT_NAME` | Deployment name (alt spelling)    | prueba_agente_recepcionista.py |
+| Variable                       | Description                        | Used by                      |
+|--------------------------------|------------------------------------|------------------------------|
+| `AZURE_OPENAI_ENDPOINT`        | Azure OpenAI resource endpoint URL | all entry points             |
+| `AZURE_OPENAI_API_KEY`         | Azure OpenAI API key               | all entry points             |
+| `AZURE_OPENAI_API_VERSION`     | API version (e.g. `2024-02-15-preview`) | all entry points        |
+| `AZURE_OPENAI_DEPLOYMENT_NAME` | Model deployment name              | prueba_recepcionista.py      |
+| `AZURE_OPENAI_DEPLOYMENT`      | Model deployment name (alt)        | main.py, factory.py          |
+| `POCKETBASE_URL`               | PocketBase instance base URL       | main.py                      |
+| `TENANT_CONFIG_PATH`           | Path to tenant JSON config         | prueba_recepcionista.py      |
 
 ---
 
 ## Linting, Formatting, and Type Checking
 
-No linter is configured yet. Recommended tools:
+No linter is configured. Recommended tools:
 
 ```bash
 pip install ruff mypy pytest pytest-asyncio
@@ -91,24 +122,25 @@ ruff format .         # format (88-char line limit)
 mypy .                # type checking
 ```
 
-Follow PEP 8 manually until a linter is added: 4-space indentation, 88-char line limit,
-one blank line between methods, two blank lines between top-level definitions.
+Follow PEP 8 manually until a linter is added: 4-space indentation, 88-char line
+limit, one blank line between methods, two blank lines between top-level definitions.
 
 ---
 
 ## Testing
 
-No formal test suite exists. `prueba_agente_recepcionista.py` is the only manual harness.
+No formal test suite exists. `prueba_recepcionista.py` is the only manual harness.
 When adding tests, use `tests/` following pytest conventions:
 
 ```bash
-pytest                                                        # all tests
-pytest tests/test_factory.py -v                              # single file
+pytest                                                          # all tests
+pytest tests/test_factory.py -v                                # single file
 pytest tests/test_factory.py::test_crear_agentes_returns_four -v  # single test
-pytest -s tests/test_factory.py -v                           # with stdout
+pytest -s tests/test_factory.py -v                             # with stdout
 ```
 
-Use `pytest-asyncio` for `async` test functions.
+Use `pytest-asyncio` for `async` test functions. Mark async tests with
+`@pytest.mark.asyncio`.
 
 ---
 
@@ -118,7 +150,7 @@ Use `pytest-asyncio` for `async` test functions.
 
 - First line of every non-empty module: `from __future__ import annotations` (PEP 563).
 - Order: stdlib → third-party → local, each group separated by a blank line.
-- Use absolute paths for internal imports: `from agents.factory import crear_agentes`.
+- Use absolute imports for internal modules: `from agents.factory import crear_agentes`.
 
 ```python
 from __future__ import annotations
@@ -136,22 +168,23 @@ from database.pb_client import PocketBaseClient
 
 ### Naming
 
-| Construct            | Convention        | Example                  |
-|----------------------|-------------------|--------------------------|
-| Functions/variables  | `snake_case`      | `cargar_configuracion`   |
-| Private helpers      | `_snake_case`     | `_crear_kernel`          |
-| Classes              | `PascalCase`      | `PocketBaseClient`       |
-| Constants / env vars | `SCREAMING_SNAKE` | `AZURE_OPENAI_ENDPOINT`  |
-| Agent name strings   | `PascalCase`      | `"Recepcionista"`        |
+| Construct            | Convention        | Example                   |
+|----------------------|-------------------|---------------------------|
+| Functions/variables  | `snake_case`      | `cargar_configuracion`    |
+| Private helpers      | `_snake_case`     | `_crear_kernel`           |
+| Classes              | `PascalCase`      | `PocketBaseClient`        |
+| Constants / env vars | `SCREAMING_SNAKE` | `AZURE_OPENAI_ENDPOINT`   |
+| Agent name strings   | `PascalCase`      | `"Recepcionista"`         |
 
 All names must be in **Spanish**.
 
 ### Type Annotations
 
 - Annotate all function parameters and return types.
-- Use `typing` module types (`Dict`, `Tuple`, `Optional`, `Any`) — not `dict[...]` or `X | Y`.
+- Use `typing` module types (`Dict`, `Tuple`, `Optional`, `Any`) — not `dict[...]`
+  or `X | Y` union syntax (target Python 3.9-compatible style).
 - Always declare `-> None` explicitly on functions that return nothing.
-- Enforce keyword-only args with `*,` in factory/helper functions:
+- Use keyword-only args (`*,`) in factory/helper functions:
 
 ```python
 def _crear_kernel(*, service_id: str, deployment: str, endpoint: str) -> Kernel: ...
@@ -167,26 +200,58 @@ def _crear_kernel(*, service_id: str, deployment: str, endpoint: str) -> Kernel:
 
 - Broad `except Exception as exc:` is acceptable; always chain with `raise ... from exc`.
 - Log with `print(f"[WARN] ...")` or `print(f"[INFO] ...")`.
-- Guard optional imports at module level; mark fallback with `# type: ignore`.
-- Tag hackathon shortcuts: `# En hackathon: seguimos en modo simulación si falla la conexión`
+- Guard optional imports at module level and mark the fallback: `# type: ignore`.
+- Tag hackathon shortcuts with a comment:
+  `# En hackathon: seguimos en modo simulación si falla la conexión`
 
 ### Async
 
-- `main()` is `async def`, invoked via `asyncio.run(main())`.
-- Use `async for` for Semantic Kernel streaming responses.
-- Do not call sync-blocking functions from inside async functions.
+- `main()` must be `async def`, invoked via `asyncio.run(main())`.
+- Use `async for` for Semantic Kernel streaming / invoke responses.
+- Do not call sync-blocking I/O from inside async functions.
 
 ---
 
 ## Architecture Guidelines
 
-**New agent:** add `ChatCompletionAgent` in `agents/factory.py`; if it needs tool-calling
-create a dedicated kernel with `incluir_plugin=True` and `FunctionChoiceBehavior.Auto()`;
-add it to the `crear_agentes()` return tuple and update `main.py`.
+### Adding a New Agent
 
-**New plugin function:** add a method to `EcommercePlugin` in `plugins/ecommerce_plugin.py`
-decorated with `@kernel_function(name=..., description=...)`; return `Dict[str, str]`.
-Simulated implementations are fine — note them in the docstring.
+Create a `crear_agente_<nombre>(kernel: Kernel) -> ChatCompletionAgent` function in a
+new file under `agents/`. Register the agent in `prueba_recepcionista.py` and add a
+routing case in `agents/orchestrator.py`. If the agent needs tool-calling, pass it a
+kernel that already has the relevant plugin registered and set
+`FunctionChoiceBehavior.Auto()` on its execution settings.
 
-**New database operation:** add a method to `PocketBaseClient` in `database/pb_client.py`;
-guard with `if self.client is None: raise RuntimeError(...)`; let SDK exceptions propagate.
+### Adding a New Plugin Tool
+
+Add a method to the appropriate plugin class in `plugins/` decorated with:
+
+```python
+@kernel_function(name="nombre_tool", description="Descripción en español.")
+def nombre_tool(self, param: str) -> str: ...
+```
+
+Return type for `@kernel_function` methods should be `str` (JSON-serialised) or
+`Dict[str, str]`. Simulated implementations are acceptable — note them in the
+docstring. Load tenant config via `self._load()` / `self._tenant(tenant_id)` using the
+`_cache` pattern already established in `TenantTools`, `PolicyTools`, and `ActionTools`.
+
+### Adding a New Database Operation
+
+Add a method to `PocketBaseClient` in `database/pb_client.py`. Guard with
+`if self.client is None: raise RuntimeError(...)` at the top of the method.
+Let SDK exceptions propagate (do not swallow them silently).
+
+### Tenant Configuration (`config/ejemploinfo.json`)
+
+This file is **live code**, not a design reference. It is loaded by `TenantTools`,
+`PolicyTools`, and `ActionTools`. Structure per tenant:
+
+```
+tenants.<tenant_id>
+  empresa, sector, tono_comunicacion
+  policies.escalation, policies.pii
+  actions.<action_name> { enabled, risk, approval, required_params, constraints }
+  kb[ { id, title, tags, content } ]
+  api { base_url, auth, action_routes }
+```
