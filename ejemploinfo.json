@@ -1,0 +1,60 @@
+{
+  "tenants": {
+    "acme": {
+      "brand": {
+        "name": "ACME Shop",
+        "language": "es",
+        "tone": "cercano",
+        "forbidden_phrases": ["no es mi problema"]
+      },
+      "policies": {
+        "pii": {
+          "can_request_email": true,
+          "can_request_dni": false
+        },
+        "escalation": {
+          "max_turns_without_progress": 6,
+          "if_user_angry": true
+        }
+      },
+      "actions": {
+        "cancel_order": {
+          "enabled": true,
+          "risk": "medium",
+          "approval": "confirm",
+          "required_params": ["order_id"],
+          "constraints": {
+            "cannot_if_status_in": ["shipped", "delivered"]
+          }
+        },
+        "refund": {
+          "enabled": true,
+          "risk": "high",
+          "approval": "human",
+          "required_params": ["order_id", "reason"]
+        }
+      },
+      "kb": [
+        {
+          "id": "cancel_policy",
+          "title": "Política de cancelación",
+          "tags": ["cancelar", "anular", "pedido"],
+          "content": "Puedes cancelar pedidos en menos de 24h si no han sido enviados..."
+        },
+        {
+          "id": "returns_policy",
+          "title": "Devoluciones",
+          "tags": ["devolucion", "reembolso", "producto roto"],
+          "content": "Si el producto llega dañado, se ofrece reemplazo o reembolso..."
+        }
+      ],
+      "api": {
+        "base_url": "https://mock.api/",
+        "auth": { "type": "none" },
+        "action_routes": {
+          "cancel_order": { "method": "POST", "path": "/orders/{order_id}/cancel" }
+        }
+      }
+    }
+  }
+}
