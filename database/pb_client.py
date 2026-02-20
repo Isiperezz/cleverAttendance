@@ -6,10 +6,8 @@ from typing import Any, Dict, Optional
 
 try:
     from pocketbase import PocketBase
-    from pocketbase.client import FileUpload
 except Exception:  # pragma: no cover - evita romper import si la lib no está instalada aún
     PocketBase = None  # type: ignore
-    FileUpload = None  # type: ignore
 
 
 class PocketBaseClient:
@@ -50,13 +48,16 @@ class PocketBaseClient:
         )
         return result
 
-    def resolver_mensaje(self, mensaje_id: str, respuesta_ia: str) -> Dict[str, Any]:
-        """Actualiza el mensaje con la respuesta de la IA y estado 'resuelto'."""
+    def resolver_mensaje(
+        self, mensaje_id: str, respuesta_contenido: str, tipo_respuesta: str
+    ) -> Dict[str, Any]:
+        """Actualiza el mensaje con la respuesta y estado 'resuelto'."""
         if self.client is None:
             raise RuntimeError("Cliente no conectado. Llama a connect() primero.")
 
         data = {
-            "respuesta_ia": respuesta_ia,
+            "respuesta_contenido": respuesta_contenido,
+            "tipo_respuesta": tipo_respuesta,
             "estado": "resuelto",
         }
         return self.client.collection("mensajes_entrantes").update(mensaje_id, data)

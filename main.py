@@ -1,27 +1,35 @@
-"""Punto de entrada para Hermes OS (backend)."""
+"""Punto de entrada para Hermes OS (backend) con Semantic Kernel."""
 
 from __future__ import annotations
 
+import asyncio
 import os
-from typing import Any, Dict
+from typing import Dict
 
-import autogen
 from dotenv import load_dotenv
+from semantic_kernel.agents import AgentGroupChat
+from semantic_kernel.agents.strategies.termination.default_termination_strategy import (
+    DefaultTerminationStrategy,
+)
+from semantic_kernel.contents import ChatMessageContent
+from semantic_kernel.contents.utils.author_role import AuthorRole
 
 from agents.factory import cargar_configuracion, crear_agentes
 from database.pb_client import PocketBaseClient
-from tools import ecommerce_tools
 
 
-def _build_tools() -> Dict[str, Any]:
-    """Registra las tools disponibles para el Investigador."""
+def _azure_openai_config() -> Dict[str, str]:
+    """Lee configuración de Azure OpenAI desde variables de entorno."""
     return {
-        "consultar_estado_envio": ecommerce_tools.consultar_estado_envio,
-        "consultar_factura": ecommerce_tools.consultar_factura,
+        "service_id": "azure_openai",
+        "endpoint": os.getenv("AZURE_OPENAI_ENDPOINT", ""),
+        "api_key": os.getenv("AZURE_OPENAI_API_KEY", ""),
+        "deployment": os.getenv("AZURE_OPENAI_DEPLOYMENT", ""),
+        "api_version": os.getenv("AZURE_OPENAI_API_VERSION", ""),
     }
 
 
-def main() -> None:
+async def main() -> None:
     """Inicializa componentes y ejecuta un flujo de ejemplo."""
     load_dotenv()
 
@@ -56,37 +64,40 @@ def main() -> None:
         print(f"[WARN] No se pudo leer mensaje de PocketBase: {exc}")
 
     # Instanciar agentes
-    tools = _build_tools()
     recepcionista, investigador, supervisor, resumidor = crear_agentes(
         config=config,
-        tools=tools,
+        azure_openai=_azure_openai_config(),
     )
 
     # Configurar chat grupal
-    groupchat = autogen.GroupChat(
+    # El AgentGroupChat gestiona el flujo de mensajes entre Recepcionista,
+    # Investigador y Supervisor, y decide cuándo activar al Resumidor si se escala.
+    groupchat = AgentGroupChat(
         agents=[recepcionista, investigador, supervisor, resumidor],
-        messages=[],
-        max_round=4,
+        termination_strategy=DefaultTerminationStrategy(maximum_iterations=4),
     )
-    manager = autogen.GroupChatManager(groupchat=groupchat)
 
-    # Procesar mensaje entrante simulado
-    print("[INFO] Iniciando flujo multi-agente...")
-    recepcionista.initiate_chat(
-        manager,
-        message=f"Mensaje entrante: {mensaje['texto']}",
+    # Mensaje entrante (simulado)
+    await groupchat.add_chat_message(
+        ChatMessageContent(role=AuthorRole.USER, content=mensaje["texto"])
     )
+
+    print("[INFO] Iniciando flujo multi-agente...")
+    async for _ in groupchat.invoke():
+        # En una integración real se persistirían eventos y métricas aquí.
+        pass
 
     # Persistir respuesta de ejemplo si existe id real
     try:
         if mensaje.get("id") and mensaje.get("id") != "simulado_001":
             pb_client.resolver_mensaje(
                 mensaje_id=mensaje["id"],
-                respuesta_ia="Respuesta generada por el flujo multi-agente.",
+                respuesta_contenido="Respuesta generada por el flujo multi-agente.",
+                tipo_respuesta="Status Card",
             )
     except Exception as exc:
         print(f"[WARN] No se pudo actualizar mensaje en PocketBase: {exc}")
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
