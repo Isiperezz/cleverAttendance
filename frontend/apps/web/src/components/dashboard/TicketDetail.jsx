@@ -7,6 +7,9 @@ import QuickActions from './QuickActions.jsx';
 /**
  * TicketDetail — three-panel layout for a selected ticket.
  *
+ * The entire component is constrained to the viewport height so that
+ * ResponseDraft and QuickActions never overflow below the screen.
+ *
  * Props:
  *   ticket    — the currently selected mensajes_entrantes record (or null)
  *   draft     — current draft text (owned by HermesDashboard)
@@ -34,19 +37,21 @@ const TicketDetail = ({ ticket, draft, setDraft }) => {
   }
 
   return (
-    <div className="col-span-3 grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
-      {/* Center Column (50% of total, 2/3 of this grid) */}
-      <div className="col-span-1 lg:col-span-2 flex flex-col gap-6 h-full">
-        <div className="flex-1 min-h-[250px]">
+    <div className="col-span-3 grid grid-cols-1 lg:grid-cols-3 gap-4 h-full overflow-hidden">
+      {/* Left 2/3 — AI context + response draft, stacked with fixed proportions */}
+      <div className="col-span-1 lg:col-span-2 flex flex-col gap-4 min-h-0 overflow-hidden">
+        {/* AI Context — takes up to 55% of available space, scrolls internally */}
+        <div className="flex-[55] min-h-0 overflow-hidden">
           <AIContextBlock ticket={ticket} />
         </div>
-        <div className="flex-1 min-h-[300px]">
-          <ResponseDraft draft={draft} setDraft={setDraft} />
+        {/* Response Draft — takes up to 45% of available space */}
+        <div className="flex-[45] min-h-0 overflow-hidden">
+          <ResponseDraft draft={draft} setDraft={setDraft} ticket={ticket} />
         </div>
       </div>
 
-      {/* Right Column (25% of total, 1/3 of this grid) */}
-      <div className="col-span-1 h-full">
+      {/* Right 1/3 — Quick Actions */}
+      <div className="col-span-1 min-h-0 overflow-hidden">
         <QuickActions ticket={ticket} draft={draft} />
       </div>
     </div>

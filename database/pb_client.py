@@ -260,6 +260,36 @@ class PocketBaseClient:
         except ClientResponseError as exc:
             print(f"[WARN] Could not delete record {record_id}: {exc}")
 
+    async def create_resolution_record(
+        self,
+        conversation_id: str,
+        message: str,
+    ) -> None:
+        """Create a resolucion_final record to close a conversation.
+
+        Inserts a new record with role='agent' and estado='resolucion_final'
+        into the conversation. The frontend's realtime subscription picks this
+        up and shows the 'Conversacion finalizada' banner.
+
+        Args:
+            conversation_id: The conversation thread to close.
+            message: The resolution message text shown to the user.
+        """
+        pb = self._require_connection()
+        payload = {
+            "contenido": message,
+            "conversation_id": conversation_id,
+            "role": "agent",
+            "estado": "resolucion_final",
+            "respuesta_contenido": json.dumps(
+                {"mensaje": message}, ensure_ascii=False
+            ),
+            "timestamp": "",
+        }
+        await asyncio.to_thread(
+            pb.collection(COLLECTION).create, payload
+        )
+
     async def mark_requires_human(self, record_id: str, reason: str = "") -> None:
         """Mark a record as requiring human intervention.
 
@@ -275,8 +305,14 @@ class PocketBaseClient:
         error_payload = json.dumps(
             {
                 "mensaje": reason or "Error interno. Requiere revisión humana.",
-                "contexto": ["Error interno en el pipeline de agentes."],
                 "escalation_reason": "pipeline_error",
+                "resumen": reason or "Se produjo un error interno en el sistema de agentes.",
+                "intencion": "",
+                "parametros_recogidos": {},
+                "estado_emocional": "",
+                "motivo_escalado": "Error interno del sistema",
+                "acciones_realizadas": [],
+                "datos_relevantes": {},
             },
             ensure_ascii=False,
         )

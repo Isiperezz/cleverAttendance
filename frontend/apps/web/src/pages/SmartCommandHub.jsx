@@ -1,10 +1,16 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { LayoutDashboard, X, User, Bot, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, X, User, Bot, AlertTriangle, ShieldCheck, RotateCcw } from 'lucide-react';
 import pb from '@/lib/pocketbaseClient';
 import InputBar from '@/components/hub/InputBar.jsx';
 import { useToast } from '@/components/ui/use-toast';
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const SESSION_KEY = 'hermes_conversation_id';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -17,6 +23,15 @@ function generateUUID() {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+/** Get or create a conversation_id persisted in sessionStorage. */
+function getOrCreateConversationId() {
+  const stored = sessionStorage.getItem(SESSION_KEY);
+  if (stored) return stored;
+  const id = generateUUID();
+  sessionStorage.setItem(SESSION_KEY, id);
+  return id;
 }
 
 /**
@@ -42,20 +57,94 @@ function extractMessage(respuestaContenido) {
   return String(respuestaContenido);
 }
 
+/**
+ * Convert a PocketBase record into the local message shape used by the UI.
+ * Returns null for records that should not be displayed (e.g. pending with no
+ * response yet — those are "loading" placeholders managed separately).
+ */
+function recordToMessage(record) {
+  if (record.role === 'user') {
+    return {
+      id: record.id,
+      role: 'user',
+      text: record.contenido || '',
+      estado: null,
+      isLoading: false,
+    };
+  }
+
+  if (record.role === 'agent') {
+    const msg = extractMessage(record.respuesta_contenido) || record.contenido || '';
+    return {
+      id: record.id,
+      role: 'agent',
+      text: msg,
+      estado: record.estado === 'resolucion_final' ? 'resolucion_final' : null,
+      isLoading: false,
+    };
+  }
+
+  // AI / assistant response — only show if it has been resolved or escalated
+  if (
+    record.estado === 'resuelto' ||
+    record.estado === 'requiere_humano' ||
+    record.estado === 'rechazado'
+  ) {
+    const aiText =
+      extractMessage(record.respuesta_contenido) ||
+      (record.estado === 'requiere_humano'
+        ? 'Un agente humano atendera tu caso pronto.'
+        : 'Solicitud procesada.');
+    return {
+      id: `resp-${record.id}`,
+      role: 'assistant',
+      text: aiText,
+      estado: record.estado,
+      isLoading: false,
+    };
+  }
+
+  // Pending record that hasn't been answered yet — show as loading
+  if (record.estado === 'pendiente') {
+    return {
+      id: `loading-${record.id}`,
+      role: 'assistant',
+      text: '',
+      estado: null,
+      isLoading: true,
+      _pendingRecordId: record.id,
+    };
+  }
+
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
 
 const MessageBubble = ({ role, text, estado, isLoading }) => {
   const isUser = role === 'user';
+  const isAgent = role === 'agent';
   const isEscalated = estado === 'requiere_humano';
+  const isResolution = estado === 'resolucion_final';
 
   return (
     <div className={`flex w-full mb-4 ${isUser ? 'justify-end' : 'justify-start'}`}>
       {!isUser && (
-        <div className="flex-shrink-0 w-8 h-8 rounded-full bg-[#1E1E1E] border border-[#3E3E42] flex items-center justify-center mr-3 mt-1">
+        <div className={`flex-shrink-0 w-8 h-8 rounded-full border flex items-center justify-center mr-3 mt-1 ${
+          isAgent
+            ? 'bg-[#1E1E1E] border-[#7B68EE]'
+            : isResolution
+            ? 'bg-[#1E1E1E] border-[#00C853]'
+            : 'bg-[#1E1E1E] border-[#3E3E42]'
+        }`}>
           {isEscalated ? (
             <AlertTriangle size={14} className="text-[#FFD700]" />
+          ) : isAgent ? (
+            <User size={14} className="text-[#7B68EE]" />
+          ) : isResolution ? (
+            <ShieldCheck size={14} className="text-[#00C853]" />
           ) : (
             <Bot size={14} className="text-[#00A4EF]" />
           )}
@@ -66,11 +155,21 @@ const MessageBubble = ({ role, text, estado, isLoading }) => {
         className={`max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
           isUser
             ? 'bg-[#00A4EF] text-white rounded-tr-sm'
+            : isResolution
+            ? 'bg-[#1E1E1E] border border-[#00C853]/50 text-white rounded-tl-sm'
+            : isAgent
+            ? 'bg-[#1E1E1E] border border-[#7B68EE]/50 text-white rounded-tl-sm'
             : isEscalated
             ? 'bg-[#1E1E1E] border border-[#FFD700]/50 text-[#FFD700] rounded-tl-sm'
             : 'bg-[#252526] text-white rounded-tl-sm'
         }`}
       >
+        {isAgent && !isLoading && (
+          <p className="text-xs text-[#7B68EE] font-medium mb-1">Agente humano</p>
+        )}
+        {isResolution && !isLoading && (
+          <p className="text-xs text-[#00C853] font-medium mb-1">Resolucion del caso</p>
+        )}
         {isLoading ? (
           <div className="flex items-center gap-2 py-1">
             <span className="w-2 h-2 bg-current rounded-full animate-pulse-dot" />
@@ -83,7 +182,7 @@ const MessageBubble = ({ role, text, estado, isLoading }) => {
         )}
         {isEscalated && !isLoading && (
           <p className="mt-2 text-xs text-[#FFD700]/70 border-t border-[#FFD700]/20 pt-2">
-            Un agente humano atenderá este caso pronto.
+            Un agente humano atendera este caso pronto.
           </p>
         )}
       </div>
@@ -106,10 +205,14 @@ const SmartCommandHub = () => {
   const [messages, setMessages] = useState([]);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [conversationEnded, setConversationEnded] = useState(false);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(true);
 
-  // conversation_id persists for the lifetime of this page mount
-  const conversationIdRef = useRef(generateUUID());
+  // conversation_id persisted in sessionStorage so it survives navigation
+  const conversationIdRef = useRef(getOrCreateConversationId());
   const subscriptionsRef = useRef({});  // record_id → unsubscribe fn
+  const conversationUnsubRef = useRef(null);  // conversation-level subscription
+  const knownRecordIdsRef = useRef(new Set()); // track records we already show
   const bottomRef = useRef(null);
   const { toast } = useToast();
 
@@ -118,7 +221,212 @@ const SmartCommandHub = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Cleanup all subscriptions on unmount
+  // -----------------------------------------------------------------------
+  // On mount: load existing conversation history from PocketBase and
+  // re-subscribe to pending records that haven't been answered yet.
+  // -----------------------------------------------------------------------
+  useEffect(() => {
+    const loadHistory = async () => {
+      const convId = conversationIdRef.current;
+      try {
+        const result = await pb.collection('mensajes_entrantes').getFullList({
+          filter: `conversation_id="${convId}"`,
+          sort: 'created',
+          $autoCancel: false,
+        });
+
+        if (result.length === 0) {
+          setIsLoadingHistory(false);
+          return;
+        }
+
+        setHasInteracted(true);
+
+        const restored = [];
+        let ended = false;
+        let hasPending = false;
+
+        for (const record of result) {
+          knownRecordIdsRef.current.add(record.id);
+
+          // For user records, also show the AI response (which lives in the
+          // same record's respuesta_contenido / estado fields).
+          if (record.role === 'user') {
+            // User message
+            restored.push({
+              id: record.id,
+              role: 'user',
+              text: record.contenido || '',
+              estado: null,
+              isLoading: false,
+            });
+
+            // Corresponding AI / escalation response (if resolved)
+            if (
+              record.estado === 'resuelto' ||
+              record.estado === 'requiere_humano' ||
+              record.estado === 'rechazado'
+            ) {
+              const aiText =
+                extractMessage(record.respuesta_contenido) ||
+                (record.estado === 'requiere_humano'
+                  ? 'Un agente humano atendera tu caso pronto.'
+                  : 'Solicitud procesada.');
+              restored.push({
+                id: `resp-${record.id}`,
+                role: 'assistant',
+                text: aiText,
+                estado: record.estado,
+                isLoading: false,
+              });
+            } else if (record.estado === 'pendiente') {
+              // Still waiting for an answer — show loading and re-subscribe
+              hasPending = true;
+              const loadingId = `loading-${record.id}`;
+              restored.push({
+                id: loadingId,
+                role: 'assistant',
+                text: '',
+                estado: null,
+                isLoading: true,
+              });
+
+              // Re-subscribe to this specific record
+              try {
+                const unsub = await pb.collection('mensajes_entrantes').subscribe(
+                  record.id,
+                  (event) => {
+                    const updated = event.record || event;
+                    if (updated.estado === 'resuelto' || updated.estado === 'requiere_humano') {
+                      const aiText =
+                        extractMessage(updated.respuesta_contenido) ||
+                        (updated.estado === 'requiere_humano'
+                          ? 'Un agente humano atendera tu caso pronto.'
+                          : 'Solicitud procesada.');
+                      setMessages((prev) =>
+                        prev.map((m) =>
+                          m.id === loadingId
+                            ? { id: record.id, role: 'assistant', text: aiText, estado: updated.estado, isLoading: false }
+                            : m
+                        )
+                      );
+                      setIsProcessing(false);
+                      if (subscriptionsRef.current[record.id]) {
+                        subscriptionsRef.current[record.id]();
+                        delete subscriptionsRef.current[record.id];
+                      }
+                      if (updated.estado === 'requiere_humano') {
+                        toast({
+                          title: 'Caso escalado',
+                          description: 'Un agente humano revisara tu solicitud.',
+                        });
+                      }
+                    }
+                  },
+                  { $autoCancel: false }
+                );
+                subscriptionsRef.current[record.id] = unsub;
+              } catch (err) {
+                console.error('Error re-subscribing to pending record:', err);
+              }
+            }
+          } else if (record.role === 'agent') {
+            // Agent direct message or resolution
+            const msg = extractMessage(record.respuesta_contenido) || record.contenido || '';
+            if (record.estado === 'resolucion_final') {
+              restored.push({
+                id: record.id,
+                role: 'agent',
+                text: msg,
+                estado: 'resolucion_final',
+                isLoading: false,
+              });
+              ended = true;
+            } else {
+              restored.push({
+                id: record.id,
+                role: 'agent',
+                text: msg,
+                estado: null,
+                isLoading: false,
+              });
+            }
+          }
+        }
+
+        setMessages(restored);
+        if (ended) setConversationEnded(true);
+        if (hasPending) setIsProcessing(true);
+      } catch (err) {
+        console.error('Error loading conversation history:', err);
+      } finally {
+        setIsLoadingHistory(false);
+      }
+    };
+
+    loadHistory();
+  }, [toast]);
+
+  // -----------------------------------------------------------------------
+  // Subscribe to the entire collection to pick up agent messages and
+  // resolution markers for the current conversation_id.
+  // -----------------------------------------------------------------------
+  useEffect(() => {
+    const setupConversationSubscription = async () => {
+      try {
+        const unsub = await pb.collection('mensajes_entrantes').subscribe(
+          '*',
+          (event) => {
+            const record = event.record || event;
+
+            // Only care about records in our conversation
+            if (record.conversation_id !== conversationIdRef.current) return;
+
+            // Skip records we already rendered
+            if (knownRecordIdsRef.current.has(record.id)) return;
+
+            if (event.action === 'create') {
+              // Agent direct message — role='agent', estado='resuelto'
+              if (record.role === 'agent' && record.estado === 'resuelto') {
+                const msg = extractMessage(record.respuesta_contenido) || record.contenido || '';
+                knownRecordIdsRef.current.add(record.id);
+                setMessages((prev) => [
+                  ...prev,
+                  { id: record.id, role: 'agent', text: msg, estado: null, isLoading: false },
+                ]);
+              }
+
+              // Resolution final message
+              if (record.role === 'agent' && record.estado === 'resolucion_final') {
+                const msg = extractMessage(record.respuesta_contenido) || record.contenido || '';
+                knownRecordIdsRef.current.add(record.id);
+                setMessages((prev) => [
+                  ...prev,
+                  { id: record.id, role: 'agent', text: msg, estado: 'resolucion_final', isLoading: false },
+                ]);
+                setIsProcessing(false);
+                setConversationEnded(true);
+              }
+            }
+          },
+          { $autoCancel: false }
+        );
+        conversationUnsubRef.current = unsub;
+      } catch (err) {
+        console.error('Error subscribing to conversation:', err);
+      }
+    };
+
+    setupConversationSubscription();
+
+    return () => {
+      if (conversationUnsubRef.current) {
+        conversationUnsubRef.current();
+      }
+    };
+  }, []);
+
+  // Cleanup all per-record subscriptions on unmount
   useEffect(() => {
     return () => {
       Object.values(subscriptionsRef.current).forEach((unsub) => {
@@ -127,8 +435,11 @@ const SmartCommandHub = () => {
     };
   }, []);
 
+  // -----------------------------------------------------------------------
+  // Send a new message
+  // -----------------------------------------------------------------------
   const handleSubmit = useCallback(async (text) => {
-    if (isProcessing) return;
+    if (isProcessing || conversationEnded) return;
 
     setHasInteracted(true);
     setIsProcessing(true);
@@ -161,6 +472,9 @@ const SmartCommandHub = () => {
         { $autoCancel: false }
       );
 
+      // Mark this record as known so the conversation subscription skips it
+      knownRecordIdsRef.current.add(record.id);
+
       // Subscribe to this record — fires when the Python poller writes back
       const unsub = await pb.collection('mensajes_entrantes').subscribe(
         record.id,
@@ -170,7 +484,7 @@ const SmartCommandHub = () => {
             const aiText =
               extractMessage(updated.respuesta_contenido) ||
               (updated.estado === 'requiere_humano'
-                ? 'Un agente humano atenderá tu caso pronto.'
+                ? 'Un agente humano atendera tu caso pronto.'
                 : 'Solicitud procesada.');
 
             // Replace the loading bubble with the real response
@@ -192,7 +506,7 @@ const SmartCommandHub = () => {
             if (updated.estado === 'requiere_humano') {
               toast({
                 title: 'Caso escalado',
-                description: 'Un agente humano revisará tu solicitud.',
+                description: 'Un agente humano revisara tu solicitud.',
               });
             }
           }
@@ -212,15 +526,86 @@ const SmartCommandHub = () => {
         variant: 'destructive',
       });
     }
-  }, [isProcessing, toast]);
+  }, [isProcessing, conversationEnded, toast]);
 
   const handleCancelLast = () => {
-    // Remove the pending loading bubble and unblock input
     setMessages((prev) => prev.filter((m) => !m.isLoading));
     setIsProcessing(false);
     toast({ title: 'Cancelado', description: 'La solicitud ha sido cancelada.' });
   };
 
+  // -----------------------------------------------------------------------
+  // Reset conversation — new ID, clean state, fresh subscriptions
+  // -----------------------------------------------------------------------
+  const handleResetChat = () => {
+    // Clean up all subscriptions
+    Object.values(subscriptionsRef.current).forEach((unsub) => {
+      if (typeof unsub === 'function') unsub();
+    });
+    subscriptionsRef.current = {};
+    knownRecordIdsRef.current = new Set();
+
+    if (conversationUnsubRef.current) {
+      conversationUnsubRef.current();
+      conversationUnsubRef.current = null;
+    }
+
+    // Generate new conversation ID and persist it
+    const newId = generateUUID();
+    conversationIdRef.current = newId;
+    sessionStorage.setItem(SESSION_KEY, newId);
+
+    // Reset all state
+    setMessages([]);
+    setHasInteracted(false);
+    setIsProcessing(false);
+    setConversationEnded(false);
+
+    // Re-subscribe for the new conversation
+    (async () => {
+      try {
+        const unsub = await pb.collection('mensajes_entrantes').subscribe(
+          '*',
+          (event) => {
+            const record = event.record || event;
+            if (record.conversation_id !== conversationIdRef.current) return;
+            if (knownRecordIdsRef.current.has(record.id)) return;
+
+            if (event.action === 'create') {
+              if (record.role === 'agent' && record.estado === 'resuelto') {
+                const msg = extractMessage(record.respuesta_contenido) || record.contenido || '';
+                knownRecordIdsRef.current.add(record.id);
+                setMessages((prev) => [
+                  ...prev,
+                  { id: record.id, role: 'agent', text: msg, estado: null, isLoading: false },
+                ]);
+              }
+              if (record.role === 'agent' && record.estado === 'resolucion_final') {
+                const msg = extractMessage(record.respuesta_contenido) || record.contenido || '';
+                knownRecordIdsRef.current.add(record.id);
+                setMessages((prev) => [
+                  ...prev,
+                  { id: record.id, role: 'agent', text: msg, estado: 'resolucion_final', isLoading: false },
+                ]);
+                setIsProcessing(false);
+                setConversationEnded(true);
+              }
+            }
+          },
+          { $autoCancel: false }
+        );
+        conversationUnsubRef.current = unsub;
+      } catch (err) {
+        console.error('Error re-subscribing to conversation:', err);
+      }
+    })();
+
+    toast({ title: 'Chat reiniciado', description: 'Puedes iniciar una nueva conversacion.' });
+  };
+
+  // -----------------------------------------------------------------------
+  // Render
+  // -----------------------------------------------------------------------
   return (
     <div className="min-h-screen bg-primary-bg flex flex-col font-sans text-text-primary selection:bg-ms-blue selection:text-white">
       {/* Header */}
@@ -239,14 +624,18 @@ const SmartCommandHub = () => {
 
       {/* Chat thread */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 max-w-3xl w-full mx-auto">
-        {!hasInteracted && (
+        {isLoadingHistory ? (
+          <div className="flex items-center justify-center h-full min-h-[50vh]">
+            <div className="w-6 h-6 border-2 border-[#00A4EF] border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : !hasInteracted ? (
           <div className="flex flex-col items-center justify-center h-full min-h-[50vh] text-center animate-fade-in-up">
             <Bot size={48} className="text-[#00A4EF] mb-4 opacity-60" />
             <p className="text-[#AAAAAA] text-base">
-              ¿En qué puedo ayudarte hoy?
+              En que puedo ayudarte hoy?
             </p>
           </div>
-        )}
+        ) : null}
 
         {messages.map((msg) => (
           <MessageBubble
@@ -257,23 +646,56 @@ const SmartCommandHub = () => {
             isLoading={msg.isLoading}
           />
         ))}
+
+        {/* Conversation ended banner */}
+        {conversationEnded && (
+          <div className="flex flex-col items-center py-6 animate-fade-in-up">
+            <div className="bg-[#1E1E1E] border border-[#00C853]/30 rounded-2xl px-6 py-4 text-center max-w-md">
+              <ShieldCheck size={28} className="text-[#00C853] mx-auto mb-2" />
+              <p className="text-white font-medium text-sm mb-1">Conversacion finalizada</p>
+              <p className="text-[#AAAAAA] text-xs mb-4">Tu caso ha sido resuelto. Gracias por contactarnos.</p>
+              <button
+                onClick={handleResetChat}
+                className="flex items-center gap-2 mx-auto px-4 py-2 rounded-lg bg-[#00A4EF] hover:bg-[#008AC9] text-white text-sm font-medium transition-colors"
+              >
+                <RotateCcw size={14} />
+                Nueva conversacion
+              </button>
+            </div>
+          </div>
+        )}
+
         <div ref={bottomRef} />
       </div>
 
       {/* Input area */}
       <div className="flex-shrink-0 border-t border-border-subtle bg-primary-bg/95 backdrop-blur-sm px-4 sm:px-8 py-4">
         <div className="max-w-3xl mx-auto">
-          <InputBar onSubmit={handleSubmit} disabled={isProcessing} />
-          {isProcessing && (
-            <div className="flex justify-center mt-2">
+          {conversationEnded ? (
+            <div className="text-center">
               <button
-                onClick={handleCancelLast}
-                className="flex items-center gap-1 text-[#AAAAAA] hover:text-white transition-colors text-xs"
+                onClick={handleResetChat}
+                className="flex items-center gap-2 mx-auto px-4 py-2 rounded-lg bg-[#3E3E42] hover:bg-[#4E4E52] text-white text-sm font-medium transition-colors"
               >
-                <X size={12} />
-                Cancelar
+                <RotateCcw size={14} />
+                Iniciar nueva conversacion
               </button>
             </div>
+          ) : (
+            <>
+              <InputBar onSubmit={handleSubmit} disabled={isProcessing} />
+              {isProcessing && (
+                <div className="flex justify-center mt-2">
+                  <button
+                    onClick={handleCancelLast}
+                    className="flex items-center gap-1 text-[#AAAAAA] hover:text-white transition-colors text-xs"
+                  >
+                    <X size={12} />
+                    Cancelar
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

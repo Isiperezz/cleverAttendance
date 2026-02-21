@@ -32,6 +32,7 @@ from agents.orchestrator_agent import create_orchestrator_agent
 from agents.action_supervisor_agent import create_action_supervisor_agent
 from agents.action_commander_agent import create_action_commander_agent
 from agents.human_handoff_agent import create_human_handoff_agent
+from agents.summarizer_agent import create_summarizer_agent
 from plugins.tenant_tools import TenantTools
 from plugins.policy_tools import PolicyTools
 from plugins.action_tools import ActionTools
@@ -135,6 +136,7 @@ class AgentBundle:
         supervisor: ActionSupervisor agent.
         commander: ActionCommander agent.
         handoff: HumanHandoff agent.
+        summarizer: Summarizer agent.
     """
 
     def __init__(self, kernel: Kernel) -> None:
@@ -149,6 +151,7 @@ class AgentBundle:
         self.supervisor = create_action_supervisor_agent(kernel)
         self.commander = create_action_commander_agent(kernel)
         self.handoff = create_human_handoff_agent(kernel)
+        self.summarizer = create_summarizer_agent(kernel)
 
     @classmethod
     def from_env(cls) -> "AgentBundle":
@@ -249,7 +252,14 @@ async def process_message(
                 "user_message",
                 "Tu solicitud ha sido procesada correctamente.",
             )
-            return user_msg, "resuelto", {"mensaje": user_msg, "contexto": [], "escalation_reason": ""}
+            # Append a satisfaction question so the user can confirm closure
+            user_msg += "\n\n¿Hay algo más en lo que pueda ayudarte?"
+            return user_msg, "resuelto", {
+                "mensaje": user_msg,
+                "contexto": [],
+                "escalation_reason": "",
+                "action_executed": True,
+            }
 
         # ---- Receiver re-entry (confirmation / 2FA / denial) ----
         elif next_agent == "Receiver":
@@ -271,22 +281,38 @@ async def process_message(
                     "requiere_humano",
                     {
                         "mensaje": msg,
-                        "contexto": ["Se requiere confirmación adicional del cliente."],
                         "escalation_reason": "needs_confirmation_or_2fa",
+                        "case_state": case_state,
+                        "handoff_output": {},
+                        "resumen": "",
+                        "intencion": "",
+                        "parametros_recogidos": {},
+                        "estado_emocional": "",
+                        "motivo_escalado": "",
+                        "acciones_realizadas": [],
+                        "datos_relevantes": {},
                     },
                 )
             if new_cs.get("denial_reason"):
                 denial = new_cs["denial_reason"]
                 msg = f"La acción no pudo completarse: {denial}"
-                return msg, "resuelto", {"mensaje": msg, "contexto": [], "escalation_reason": ""}
+                return msg, "resuelto", {"mensaje": msg, "escalation_reason": ""}
             msg = "No se pudo determinar el siguiente paso. Un agente humano revisará."
             return (
                 msg,
                 "requiere_humano",
                 {
                     "mensaje": msg,
-                    "contexto": ["El enrutamiento del agente no pudo determinar el siguiente paso."],
                     "escalation_reason": "routing_indeterminate",
+                    "case_state": case_state,
+                    "handoff_output": {},
+                    "resumen": "",
+                    "intencion": "",
+                    "parametros_recogidos": {},
+                    "estado_emocional": "",
+                    "motivo_escalado": "",
+                    "acciones_realizadas": [],
+                    "datos_relevantes": {},
                 },
             )
 
@@ -344,39 +370,35 @@ async def process_message(
                 "Gracias por tu paciencia."
             )
             user_msg = default_msg
-            contexto: List[str] = []
             escalation_reason = "human_handoff"
 
             if hh_json:
                 user_msg = hh_json.get("user_message", default_msg)
                 escalation_reason = hh_json.get("escalation_reason", "human_handoff")
-                # Build bullet list for the admin panel AIContextBlock
-                raw_summary = hh_json.get("case_summary", "")
-                if isinstance(raw_summary, list):
-                    contexto = [str(item) for item in raw_summary]
-                elif isinstance(raw_summary, dict):
-                    contexto = [
-                        f"{k}: {v}"
-                        for k, v in raw_summary.items()
-                        if v is not None
-                    ]
-                elif isinstance(raw_summary, str) and raw_summary:
-                    contexto = [raw_summary]
-                # Enrich with receiver intent if available
-                rec = case_state.get("last_receiver_output") or {}
-                if isinstance(rec, dict):
-                    intent = rec.get("intent", "")
-                    if intent:
-                        contexto.insert(0, f"Intención detectada: {intent}")
+
+            # Build enriched context_dict with full structured data for
+            # the Summarizer agent (invoked in main.py with conversation
+            # history).  The frontend AIContextBlock reads these fields.
+            context_dict: Dict[str, Any] = {
+                "mensaje": user_msg,
+                "escalation_reason": escalation_reason,
+                # Structured data for the Summarizer — raw pipeline state
+                "case_state": case_state,
+                "handoff_output": hh_json or {},
+                # Placeholder fields that the Summarizer will populate
+                "resumen": "",
+                "intencion": "",
+                "parametros_recogidos": {},
+                "estado_emocional": "",
+                "motivo_escalado": "",
+                "acciones_realizadas": [],
+                "datos_relevantes": {},
+            }
 
             return (
                 user_msg,
                 "requiere_humano",
-                {
-                    "mensaje": user_msg,
-                    "contexto": contexto,
-                    "escalation_reason": escalation_reason,
-                },
+                context_dict,
             )
 
         else:
@@ -394,7 +416,15 @@ async def process_message(
         "requiere_humano",
         {
             "mensaje": msg,
-            "contexto": ["Se agotaron los intentos internos del pipeline."],
             "escalation_reason": "max_iterations_exceeded",
+            "case_state": case_state,
+            "handoff_output": {},
+            "resumen": "",
+            "intencion": "",
+            "parametros_recogidos": {},
+            "estado_emocional": "",
+            "motivo_escalado": "",
+            "acciones_realizadas": [],
+            "datos_relevantes": {},
         },
     )

@@ -34,10 +34,11 @@ const QuickActions = ({ ticket, draft }) => {
 
   // ------------------------------------------------------------------
   // Aprobar Resolución
-  //   1. Update respuesta_contenido.mensaje with the human agent's draft
-  //   2. Mark estado='resuelto' — PB real-time pushes this to the user's
-  //      SmartCommandHub subscription, showing the agent's reply
-  //   3. Delete the record to remove it from the admin queue
+  //   1. Create a new record in the user's conversation with
+  //      estado='resolucion_final' — the user's SmartCommandHub picks this
+  //      up and shows the final message + conversation-ended banner.
+  //   2. Mark the original ticket as 'resuelto' so it leaves the queue.
+  //   3. Delete the ticket from the admin queue.
   // ------------------------------------------------------------------
   const handleApprove = () =>
     run('approve', async () => {
@@ -50,37 +51,32 @@ const QuickActions = ({ ticket, draft }) => {
         return;
       }
 
-      // Build the updated payload — preserve existing structure if present
-      let existing = {};
-      try {
-        if (ticket.respuesta_contenido) {
-          existing =
-            typeof ticket.respuesta_contenido === 'object'
-              ? ticket.respuesta_contenido
-              : JSON.parse(ticket.respuesta_contenido);
-        }
-      } catch {
-        existing = {};
-      }
+      // Send the draft as a resolution-final message in the user's conversation
+      await pb.collection('mensajes_entrantes').create(
+        {
+          contenido: draft.trim(),
+          estado: 'resolucion_final',
+          conversation_id: ticket.conversation_id || '',
+          role: 'agent',
+          tipo_respuesta: 'texto',
+          respuesta_contenido: JSON.stringify({ mensaje: draft.trim() }),
+          timestamp: new Date().toISOString(),
+        },
+        { $autoCancel: false }
+      );
 
-      const updatedPayload = JSON.stringify({
-        ...existing,
-        mensaje: draft.trim(),
-      });
-
-      // First update estado + response so the user sees the reply
+      // Mark the original escalated ticket as resolved
       await pb.collection('mensajes_entrantes').update(ticket.id, {
         estado: 'resuelto',
-        respuesta_contenido: updatedPayload,
         nota_humano: draft.trim(),
       });
 
-      // Then delete from the admin queue
+      // Delete from the admin queue
       await pb.collection('mensajes_entrantes').delete(ticket.id);
 
       toast({
         title: 'Ticket aprobado',
-        description: 'La respuesta ha sido enviada al usuario y el ticket eliminado.',
+        description: 'La respuesta final ha sido enviada al usuario y el ticket eliminado.',
       });
     });
 
@@ -150,10 +146,10 @@ const QuickActions = ({ ticket, draft }) => {
     isLoading(actionKey) ? <Loader2 size={18} className="animate-spin" /> : <Ic size={18} />;
 
   return (
-    <div className="bg-[#252526] rounded-xl p-5 h-full flex flex-col">
-      <h3 className="text-base font-semibold text-white mb-6">Acciones Rápidas</h3>
+    <div className="bg-[#252526] rounded-xl p-5 h-full flex flex-col overflow-hidden">
+      <h3 className="text-base font-semibold text-white mb-4 flex-shrink-0">Acciones Rápidas</h3>
 
-      <div className="space-y-3 flex-1">
+      <div className="space-y-3 flex-1 overflow-y-auto min-h-0">
         <button
           onClick={handleApprove}
           disabled={!ticket || !!loadingAction}

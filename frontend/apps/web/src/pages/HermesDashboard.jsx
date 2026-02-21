@@ -74,15 +74,15 @@ const HermesDashboard = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#111111] flex flex-col font-sans selection:bg-[#00A4EF] selection:text-white">
+    <div className="h-screen bg-[#111111] flex flex-col font-sans selection:bg-[#00A4EF] selection:text-white overflow-hidden">
       <Header />
 
-      <main className="flex-1 p-6">
-        <div className="max-w-[1600px] mx-auto h-[calc(100vh-100px)]">
+      <main className="flex-1 p-4 min-h-0 overflow-hidden">
+        <div className="max-w-[1600px] mx-auto h-full">
           {/* 4-column grid: 1 col for left (25%), 3 cols for center+right (75%) */}
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 h-full">
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 h-full overflow-hidden">
             {/* Left Column (25%) */}
-            <div className="col-span-1 h-full">
+            <div className="col-span-1 min-h-0 overflow-hidden">
               <TicketQueue
                 tickets={tickets}
                 selectedTicketId={selectedTicket?.id}

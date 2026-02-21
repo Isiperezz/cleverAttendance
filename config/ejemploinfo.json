@@ -22,7 +22,7 @@
     "cancel_order": {
       "enabled": true,
       "risk": "medium",
-      "approval": "confirm",
+      "approval": "auto",
       "required_params": ["order_id"],
       "constraints": {
         "cannot_if_status_in": ["shipped", "delivered"]
