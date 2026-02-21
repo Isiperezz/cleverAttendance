@@ -1,110 +1,171 @@
-"""Punto de entrada para Hermes OS (backend) con Semantic Kernel."""
+"""Hermes OS — Autonomous PocketBase polling backend (single-tenant).
+
+Polls the mensajes_entrantes collection for records with estado='pendiente',
+processes each one through the single-tenant multi-agent pipeline, and writes
+the final response back to PocketBase.
+
+Collection schema (mensajes_entrantes):
+  - mensaje_cliente   (text)   — inbound customer message
+  - estado            (text)   — 'pendiente' | 'procesando' | 'resuelto' | 'requiere_humano'
+  - respuesta_contenido (text) — AI-generated response written back on completion
+
+Run with:
+  python main.py
+
+Environment variables (read from .env):
+  POCKETBASE_URL              — PocketBase instance URL (default: http://127.0.0.1:8090)
+  AZURE_OPENAI_ENDPOINT       — Azure OpenAI resource endpoint
+  AZURE_OPENAI_API_KEY        — Azure OpenAI API key
+  AZURE_OPENAI_API_VERSION    — API version string
+  AZURE_OPENAI_DEPLOYMENT_NAME — Model deployment name
+  TENANT_CONFIG_PATH          — Path to config JSON (default: config/ejemploinfo.json)
+  POLL_INTERVAL_SECONDS       — Seconds between poll cycles (default: 2)
+  MAX_CONCURRENT_WORKERS      — Max messages processed in parallel per cycle (default: 3)
+"""
 
 from __future__ import annotations
 
 import asyncio
 import os
-from typing import Dict
+from typing import Any, Dict
 
 from dotenv import load_dotenv
-from semantic_kernel.agents import AgentGroupChat
-from semantic_kernel.agents.strategies.termination.default_termination_strategy import (
-    DefaultTerminationStrategy,
-)
-from semantic_kernel.contents import ChatMessageContent
-from semantic_kernel.contents.utils.author_role import AuthorRole
 
-from agents.factory import cargar_configuracion, crear_agentes
 from database.pb_client import PocketBaseClient
-
-from plugins.policy_tools import PolicyTools
-from plugins.action_tools import ActionTools
-from plugins.tenant_tools import TenantTools  # si ya lo creaste antes
-
-kernel.add_plugin(TenantTools(config_path="config/tenant_config.json"), plugin_name="tenant")
-kernel.add_plugin(PolicyTools(config_path="config/tenant_config.json"), plugin_name="policy")
-kernel.add_plugin(ActionTools(config_path="config/tenant_config.json"), plugin_name="action")
+from pipeline.engine import AgentBundle, process_message
 
 
-def _azure_openai_config() -> Dict[str, str]:
-    """Lee configuración de Azure OpenAI desde variables de entorno."""
-    return {
-        "service_id": "azure_openai",
-        "endpoint": os.getenv("AZURE_OPENAI_ENDPOINT", ""),
-        "api_key": os.getenv("AZURE_OPENAI_API_KEY", ""),
-        "deployment": os.getenv("AZURE_OPENAI_DEPLOYMENT", ""),
-        "api_version": os.getenv("AZURE_OPENAI_API_VERSION", ""),
-    }
+# ---------------------------------------------------------------------------
+# Single-record processor
+# ---------------------------------------------------------------------------
+
+
+async def process_record(
+    record: Dict[str, Any],
+    bundle: AgentBundle,
+    client: PocketBaseClient,
+) -> None:
+    """Lock, process, and resolve a single PocketBase record.
+
+    Locks the record to 'procesando' to prevent duplicate processing,
+    runs the message through the pipeline, then writes the result back.
+    Any unhandled exception marks the record as 'requiere_humano' so it
+    is never left stuck in 'procesando'.
+
+    Args:
+        record: Record dict with at least 'id' and 'mensaje_cliente' keys.
+        bundle: Pre-built AgentBundle (kernel + 5 agents), shared across workers.
+        client: Connected PocketBaseClient instance.
+    """
+    record_id: str = record["id"]
+    mensaje: str = record.get("mensaje_cliente", "")
+
+    # Acquire the processing lock — skip if already claimed by another worker
+    locked = await client.lock_message(record_id)
+    if not locked:
+        print(f"[INFO] Record {record_id} already locked. Skipping.")
+        return
+
+    print(f"[INFO] Processing record {record_id}")
+    print(f"[INFO] Message: {mensaje!r}")
+
+    try:
+        response_text, estado = await process_message(
+            user_input=mensaje,
+            bundle=bundle,
+        )
+        await client.resolve_message(record_id, response_text, estado)
+        print(f"[INFO] Record {record_id} done | estado={estado}")
+        print(f"[INFO] Response: {response_text!r}")
+
+    except Exception as exc:  # noqa: BLE001
+        reason = f"Pipeline error: {exc}"
+        print(f"[WARN] Record {record_id} failed: {reason}")
+        await client.mark_requires_human(record_id, reason)
+
+
+# ---------------------------------------------------------------------------
+# Polling loop
+# ---------------------------------------------------------------------------
+
+
+async def polling_loop(
+    client: PocketBaseClient,
+    bundle: AgentBundle,
+    *,
+    poll_interval: float,
+    max_concurrent: int,
+) -> None:
+    """Continuously poll PocketBase and dispatch pending messages.
+
+    Fetches up to max_concurrent pending records per cycle, dispatches them
+    in parallel with asyncio.gather, then waits poll_interval seconds.
+
+    Args:
+        client: Connected PocketBaseClient instance.
+        bundle: Pre-built AgentBundle shared across all workers.
+        poll_interval: Seconds to wait between poll cycles.
+        max_concurrent: Maximum records processed concurrently per cycle.
+    """
+    print(
+        f"[INFO] Polling loop started "
+        f"(interval={poll_interval}s, max_concurrent={max_concurrent})"
+    )
+
+    while True:
+        try:
+            records = await client.fetch_pending_messages(page_size=max_concurrent)
+
+            if records:
+                print(f"[INFO] Found {len(records)} pending record(s). Dispatching.")
+                tasks = [process_record(record, bundle, client) for record in records]
+                await asyncio.gather(*tasks, return_exceptions=True)
+            else:
+                print(f"[INFO] Queue empty. Next poll in {poll_interval}s.")
+
+        except Exception as exc:  # noqa: BLE001
+            print(f"[WARN] Polling cycle error: {exc}")
+
+        await asyncio.sleep(poll_interval)
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
 
 
 async def main() -> None:
-    """Inicializa componentes y ejecuta un flujo de ejemplo."""
+    """Bootstrap Hermes OS and start the autonomous polling loop."""
     load_dotenv()
 
-    # Cargar configuración de dominio desde JSON
-    config = cargar_configuracion("config/config_ecommerce.json")
+    pb_url: str = os.getenv("POCKETBASE_URL", "http://127.0.0.1:8090")
+    poll_interval: float = float(os.getenv("POLL_INTERVAL_SECONDS", "2"))
+    max_concurrent: int = int(os.getenv("MAX_CONCURRENT_WORKERS", "3"))
 
-    # Conexión a PocketBase con manejo de errores
-    pb_url = os.getenv("POCKETBASE_URL", "")
-    pb_client = PocketBaseClient(pb_url)
+    print("=" * 70)
+    print("  Hermes OS — Autonomous Backend (single-tenant)")
+    print(f"  PocketBase : {pb_url}")
+    print(f"  Poll interval : {poll_interval}s  |  Max concurrent : {max_concurrent}")
+    print("=" * 70)
+
+    # Connect to PocketBase first — fail fast if unreachable
+    client = PocketBaseClient(pb_url)
+    await client.connect()
+
+    # Build kernel and all five agents once — reused for every message
+    print("[INFO] Building kernel and agents...")
+    bundle = AgentBundle.from_env()
+    print("[INFO] Agents ready. Starting polling loop.")
+
     try:
-        pb_client.connect()
-    except Exception as exc:
-        # En hackathon: seguimos en modo simulación si falla la conexión
-        print(f"[WARN] Conexión a PocketBase falló: {exc}")
-
-    # Cargar mensaje pendiente o usar simulación
-    mensaje = {
-        "id": "simulado_001",
-        "texto": "Hola, necesito saber el estado del pedido 12345.",
-        "estado": "pendiente",
-    }
-
-    try:
-        mensaje_db = pb_client.get_mensaje_pendiente()
-        if mensaje_db:
-            mensaje = {
-                "id": mensaje_db.get("id"),
-                "texto": mensaje_db.get("texto", ""),
-                "estado": mensaje_db.get("estado", "pendiente"),
-            }
-    except Exception as exc:
-        print(f"[WARN] No se pudo leer mensaje de PocketBase: {exc}")
-
-    # Instanciar agentes
-    recepcionista, investigador, supervisor, resumidor = crear_agentes(
-        config=config,
-        azure_openai=_azure_openai_config(),
-    )
-
-    # Configurar chat grupal
-    # El AgentGroupChat gestiona el flujo de mensajes entre Recepcionista,
-    # Investigador y Supervisor, y decide cuándo activar al Resumidor si se escala.
-    groupchat = AgentGroupChat(
-        agents=[recepcionista, investigador, supervisor, resumidor],
-        termination_strategy=DefaultTerminationStrategy(maximum_iterations=4),
-    )
-
-    # Mensaje entrante (simulado)
-    await groupchat.add_chat_message(
-        ChatMessageContent(role=AuthorRole.USER, content=mensaje["texto"])
-    )
-
-    print("[INFO] Iniciando flujo multi-agente...")
-    async for _ in groupchat.invoke():
-        # En una integración real se persistirían eventos y métricas aquí.
-        pass
-
-    # Persistir respuesta de ejemplo si existe id real
-    try:
-        if mensaje.get("id") and mensaje.get("id") != "simulado_001":
-            pb_client.resolver_mensaje(
-                mensaje_id=mensaje["id"],
-                respuesta_contenido="Respuesta generada por el flujo multi-agente.",
-                tipo_respuesta="Status Card",
-            )
-    except Exception as exc:
-        print(f"[WARN] No se pudo actualizar mensaje en PocketBase: {exc}")
+        await polling_loop(
+            client,
+            bundle,
+            poll_interval=poll_interval,
+            max_concurrent=max_concurrent,
+        )
+    except KeyboardInterrupt:
+        print("\n[INFO] Shutting down. Goodbye.")
 
 
 if __name__ == "__main__":

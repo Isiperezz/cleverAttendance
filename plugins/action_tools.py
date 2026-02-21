@@ -1,3 +1,10 @@
+"""Action tools plugin for Hermes OS (single-tenant).
+
+Executes approved actions against the company's API (real or mock).
+Reads routing and auth config directly from the root of ejemploinfo.json —
+no tenant routing required.
+"""
+
 from __future__ import annotations
 
 import json
@@ -9,34 +16,44 @@ from semantic_kernel.functions import kernel_function
 
 
 class ActionTools:
-    """
-    Tools de ejecución (Action Commander).
-    Convierte action_name + params en llamada a API según mapping del JSON del tenant.
-    Incluye modo MOCK si base_url == "https://mock.api" para hackatón.
+    """Plugin that executes approved actions for the Action Commander agent.
+
+    Supports a mock mode (base_url == "https://mock.api") for local development
+    and hackathon demos, as well as real HTTP calls for production deployments.
     """
 
-    def __init__(self, config_path: str = "config/ejemploinfo.json"):
+    def __init__(self, config_path: str = "config/ejemploinfo.json") -> None:
+        """Initialise the plugin.
+
+        Args:
+            config_path: Path to the single-tenant JSON config file.
+        """
         self._config_path = config_path
         self._cache: Optional[Dict[str, Any]] = None
 
     def _load(self) -> Dict[str, Any]:
+        """Load and cache the config file.
+
+        Returns:
+            Parsed config dict.
+        """
         if self._cache is None:
             self._cache = json.loads(Path(self._config_path).read_text(encoding="utf-8"))
         return self._cache
 
-    def _tenant(self, tenant_id: str) -> Dict[str, Any]:
-        cfg = self._load()
-        if "tenants" not in cfg or tenant_id not in cfg["tenants"]:
-            raise ValueError(f"Tenant '{tenant_id}' no existe en config.")
-        return cfg["tenants"][tenant_id]
-
     def _build_headers(self, api_cfg: Dict[str, Any]) -> Dict[str, str]:
-        auth = api_cfg.get("auth", {"type": "none"})
-        t = auth.get("type", "none").lower()
-        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        """Build HTTP headers from the api.auth config block.
 
-        # Hackatón: soporta "none" y "bearer"
-        if t == "bearer":
+        Args:
+            api_cfg: The 'api' sub-dict from the config file.
+
+        Returns:
+            Dict of HTTP headers (always includes Content-Type: application/json).
+        """
+        auth = api_cfg.get("auth", {"type": "none"})
+        auth_type = auth.get("type", "none").lower()
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        if auth_type == "bearer":
             token = auth.get("token", "")
             if token:
                 headers["Authorization"] = f"Bearer {token}"
@@ -45,62 +62,79 @@ class ActionTools:
     @kernel_function(
         name="execute_action",
         description=(
-            "Ejecuta una acción del tenant contra su API (o mock). "
-            "Input: tenant_id, action_name, params_json. Output: JSON con resultado."
-        )
+            "Executes an approved action against the company API (real or mock). "
+            "Input: action_name and params_json. Output: JSON with status and result."
+        ),
     )
-    def execute_action(self, tenant_id: str, action_name: str, params_json: str = "{}") -> str:
+    def execute_action(self, action_name: str, params_json: str = "{}") -> str:
+        """Execute an action using the route mapping from the config file.
+
+        Args:
+            action_name: Name of the action to execute (e.g. 'cancel_order').
+            params_json: JSON string of the parameters collected by the Receiver.
+
+        Returns:
+            JSON string with 'status', 'action', 'request', 'response', and
+            optionally 'mock': true.
         """
-        Ejecuta la acción usando mapping api.action_routes[action_name].
-        Retorna JSON string con status, request y response.
-        """
-        t = self._tenant(tenant_id)
-        api_cfg = t.get("api", {})
-        routes = api_cfg.get("action_routes", {})
+        cfg = self._load()
+        api_cfg: Dict[str, Any] = cfg.get("api", {})
+        routes: Dict[str, Any] = api_cfg.get("action_routes", {})
 
         try:
-            params = json.loads(params_json) if params_json else {}
+            params: Dict[str, Any] = json.loads(params_json) if params_json else {}
         except Exception:
             params = {}
 
         if action_name not in routes:
-            return json.dumps({
-                "status": "error",
-                "reason": f"No existe route mapping para acción '{action_name}' en este tenant."
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "status": "error",
+                    "reason": f"No route mapping found for action '{action_name}'.",
+                },
+                ensure_ascii=False,
+            )
 
-        route = routes[action_name]
-        base_url = api_cfg.get("base_url", "")
-        method = str(route.get("method", "POST")).upper()
-        path_tmpl = str(route.get("path", ""))
+        route: Dict[str, Any] = routes[action_name]
+        base_url: str = api_cfg.get("base_url", "")
+        method: str = str(route.get("method", "POST")).upper()
+        path_tmpl: str = str(route.get("path", ""))
 
-        # Construir URL sustituyendo placeholders con params (ej. {order_id})
+        # Substitute path placeholders with collected params (e.g. {order_id})
         try:
             path = path_tmpl.format(**params)
-        except KeyError as e:
-            return json.dumps({
-                "status": "error",
-                "reason": f"Falta parámetro para construir la URL: {str(e)}",
-                "expected_path": path_tmpl,
-                "params": params
-            }, ensure_ascii=False)
+        except KeyError as exc:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "reason": f"Missing parameter for URL construction: {exc}",
+                    "expected_path": path_tmpl,
+                    "params": params,
+                },
+                ensure_ascii=False,
+            )
 
         url = (base_url.rstrip("/") + "/" + path.lstrip("/")) if base_url else path
 
-        # MODO MOCK (para hackatón)
+        # Mock mode — used during development and hackathon demos
         if base_url == "https://mock.api":
-            return json.dumps({
-                "status": "ok",
-                "mock": True,
-                "tenant_id": tenant_id,
-                "action": action_name,
-                "request": {"method": method, "url": url, "params": params},
-                "response": {"message": f"Mock ejecutado: {action_name}", "result": params}
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "status": "ok",
+                    "mock": True,
+                    "action": action_name,
+                    "request": {"method": method, "url": url, "params": params},
+                    "response": {
+                        "message": f"Mock executed: {action_name}",
+                        "result": params,
+                    },
+                },
+                ensure_ascii=False,
+            )
 
-        # Llamada real HTTP (si tienes API)
+        # Real HTTP call
         headers = self._build_headers(api_cfg)
-        timeout_s = int(api_cfg.get("timeout_s", 10))
+        timeout_s: int = int(api_cfg.get("timeout_s", 10))
 
         try:
             resp = requests.request(
@@ -111,25 +145,25 @@ class ActionTools:
                 timeout=timeout_s,
             )
             content_type = resp.headers.get("content-type", "")
-            body: Any
-            if "application/json" in content_type:
-                body = resp.json()
-            else:
-                body = resp.text
+            body: Any = resp.json() if "application/json" in content_type else resp.text
 
-            return json.dumps({
-                "status": "ok" if resp.ok else "error",
-                "tenant_id": tenant_id,
-                "action": action_name,
-                "request": {"method": method, "url": url, "params": params},
-                "response": {"code": resp.status_code, "body": body}
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "status": "ok" if resp.ok else "error",
+                    "action": action_name,
+                    "request": {"method": method, "url": url, "params": params},
+                    "response": {"code": resp.status_code, "body": body},
+                },
+                ensure_ascii=False,
+            )
 
-        except requests.RequestException as e:
-            return json.dumps({
-                "status": "error",
-                "tenant_id": tenant_id,
-                "action": action_name,
-                "request": {"method": method, "url": url, "params": params},
-                "reason": f"HTTP error: {str(e)}"
-            }, ensure_ascii=False)
+        except requests.RequestException as exc:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "action": action_name,
+                    "request": {"method": method, "url": url, "params": params},
+                    "reason": f"HTTP error: {exc}",
+                },
+                ensure_ascii=False,
+            )

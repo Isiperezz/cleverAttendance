@@ -1,0 +1,328 @@
+"""Hermes OS — reusable pipeline engine (single-tenant).
+
+Provides build_kernel(), extract_json(), invoke_agent(), AgentBundle, and the
+core process_message() orchestration loop.
+
+process_message() has no input() or print() calls — it is a pure async
+function that returns (response_text, estado) so it can be driven by any
+caller (interactive REPL, PocketBase polling loop, HTTP endpoint, etc.).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any, Dict, Optional, Tuple
+
+from dotenv import load_dotenv
+from semantic_kernel import Kernel
+from semantic_kernel.connectors.ai.open_ai import AzureChatCompletion
+from semantic_kernel.contents import ChatHistory
+
+from agents.receiver_agent import create_receiver_agent
+from agents.orchestrator_agent import create_orchestrator_agent
+from agents.action_supervisor_agent import create_action_supervisor_agent
+from agents.action_commander_agent import create_action_commander_agent
+from agents.human_handoff_agent import create_human_handoff_agent
+from plugins.tenant_tools import TenantTools
+from plugins.policy_tools import PolicyTools
+from plugins.action_tools import ActionTools
+
+
+# ---------------------------------------------------------------------------
+# Kernel factory
+# ---------------------------------------------------------------------------
+
+
+def build_kernel() -> Kernel:
+    """Build and return a Kernel with Azure OpenAI and all plugins registered.
+
+    Loads environment variables from .env automatically.
+
+    Returns:
+        A fully configured Kernel instance ready for agent creation.
+    """
+    load_dotenv()
+    kernel = Kernel()
+
+    kernel.add_service(
+        AzureChatCompletion(
+            service_id="default",
+            deployment_name=os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME", ""),
+            endpoint=os.getenv("AZURE_OPENAI_ENDPOINT", ""),
+            api_key=os.getenv("AZURE_OPENAI_API_KEY", ""),
+            api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-15-preview"),
+        )
+    )
+
+    config_path = os.getenv("TENANT_CONFIG_PATH", "config/ejemploinfo.json")
+    kernel.add_plugin(TenantTools(config_path=config_path), plugin_name="tenant")
+    kernel.add_plugin(PolicyTools(config_path=config_path), plugin_name="policy")
+    kernel.add_plugin(ActionTools(config_path=config_path), plugin_name="action")
+
+    return kernel
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def extract_json(text: str) -> Optional[Dict[str, Any]]:
+    """Extract and parse the first JSON object found in a string.
+
+    Handles markdown fences and leading/trailing text.
+
+    Args:
+        text: Raw agent response string.
+
+    Returns:
+        Parsed dict if JSON is found, otherwise None.
+    """
+    text = text.strip()
+    if "```" in text:
+        lines = text.splitlines()
+        text = "\n".join(line for line in lines if not line.strip().startswith("```")).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        return json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+
+
+async def invoke_agent(agent: Any, history: ChatHistory) -> str:
+    """Invoke an agent and return the full concatenated response.
+
+    Args:
+        agent: A ChatCompletionAgent instance.
+        history: Chat history to pass to the agent.
+
+    Returns:
+        Full response text with leading/trailing whitespace stripped.
+    """
+    out = ""
+    async for chunk in agent.invoke(history):
+        out += str(chunk.content)
+    return out.strip()
+
+
+# ---------------------------------------------------------------------------
+# Agent bundle — pre-built once and reused across requests
+# ---------------------------------------------------------------------------
+
+
+class AgentBundle:
+    """Holds all five agents and the shared Kernel for a single deployment.
+
+    Create one instance at process startup and reuse it for every
+    process_message() call to avoid redundant kernel/agent construction.
+
+    Attributes:
+        kernel: The shared Semantic Kernel instance.
+        receiver: Receiver agent.
+        orchestrator: Orchestrator agent.
+        supervisor: ActionSupervisor agent.
+        commander: ActionCommander agent.
+        handoff: HumanHandoff agent.
+    """
+
+    def __init__(self, kernel: Kernel) -> None:
+        """Initialise all agents from a pre-built Kernel.
+
+        Args:
+            kernel: A Kernel already configured with Azure OpenAI and plugins.
+        """
+        self.kernel = kernel
+        self.receiver = create_receiver_agent(kernel)
+        self.orchestrator = create_orchestrator_agent(kernel)
+        self.supervisor = create_action_supervisor_agent(kernel)
+        self.commander = create_action_commander_agent(kernel)
+        self.handoff = create_human_handoff_agent(kernel)
+
+    @classmethod
+    def from_env(cls) -> "AgentBundle":
+        """Build kernel from environment then create the bundle.
+
+        Returns:
+            A fully initialised AgentBundle.
+        """
+        return cls(build_kernel())
+
+
+# ---------------------------------------------------------------------------
+# Core pipeline — no I/O, pure async logic
+# ---------------------------------------------------------------------------
+
+
+async def process_message(
+    user_input: str,
+    bundle: AgentBundle,
+) -> Tuple[str, str]:
+    """Run a single user message through the full multi-agent pipeline.
+
+    This is the core reusable unit. It has no input() or print() calls and
+    is suitable for use from any caller (REPL, polling loop, HTTP handler).
+
+    Args:
+        user_input: The customer's raw message text.
+        bundle: A pre-built AgentBundle (kernel + all 5 agents).
+
+    Returns:
+        A tuple of (response_text, estado) where:
+          - response_text is the final Spanish message for the customer.
+          - estado is 'resuelto' or 'requiere_humano'.
+    """
+    # Initialise case state — no tenant_id in single-tenant mode
+    case_state: Dict[str, Any] = {
+        "last_receiver_output": None,
+        "last_supervisor_output": None,
+        "last_commander_output": None,
+        "needs_confirmation": False,
+        "needs_2fa": False,
+        "denial_reason": None,
+    }
+
+    # Build user-facing history with the single inbound message
+    user_history = ChatHistory()
+    user_history.add_user_message(user_input)
+
+    # Run the Receiver to extract intent + params
+    rec_out = await invoke_agent(bundle.receiver, user_history)
+    user_history.add_assistant_message(rec_out)
+
+    rec_json = extract_json(rec_out)
+    handoff_ready = (
+        rec_json is not None
+        and rec_json.get("needs_handoff") is True
+        and rec_json.get("missing_params") == []
+    )
+
+    if not handoff_ready:
+        # Receiver responded conversationally (e.g. asked for a missing param)
+        return rec_out, "resuelto"
+
+    # Handoff JSON ready — enter the orchestrator-driven internal loop
+    case_state["last_receiver_output"] = rec_json
+
+    max_internal = 8
+    for _ in range(max_internal):
+        orch_history = ChatHistory()
+        orch_history.add_user_message(
+            "Decide next_agent based on this case_state:\n"
+            + json.dumps(case_state, ensure_ascii=False, indent=2)
+        )
+
+        orch_out = await invoke_agent(bundle.orchestrator, orch_history)
+        orch_json = extract_json(orch_out)
+
+        if not orch_json:
+            print(f"[WARN] Orchestrator returned non-JSON: {orch_out!r}")
+            orch_json = {"next_agent": "HumanHandoff", "reason": "Orchestrator parse error"}
+
+        next_agent: str = orch_json.get("next_agent", "HumanHandoff")
+
+        # ---- DONE ----
+        if next_agent == "DONE":
+            last_cmd: Dict[str, Any] = case_state.get("last_commander_output") or {}
+            user_msg: str = last_cmd.get(
+                "user_message",
+                "Tu solicitud ha sido procesada correctamente.",
+            )
+            return user_msg, "resuelto"
+
+        # ---- Receiver re-entry (confirmation / 2FA / denial) ----
+        elif next_agent == "Receiver":
+            # In the autonomous polling context there is no human available to
+            # respond to a confirmation prompt in real time — escalate.
+            new_cs = orch_json.get("input_to_next", {}).get("case_state", {})
+            if new_cs.get("needs_confirmation") or new_cs.get("needs_2fa"):
+                return (
+                    "La solicitud requiere confirmación o 2FA del cliente. "
+                    "Un agente humano tomará el caso.",
+                    "requiere_humano",
+                )
+            if new_cs.get("denial_reason"):
+                denial = new_cs["denial_reason"]
+                return (
+                    f"La acción no pudo completarse: {denial}",
+                    "resuelto",
+                )
+            return (
+                "No se pudo determinar el siguiente paso. Un agente humano revisará.",
+                "requiere_humano",
+            )
+
+        # ---- ActionSupervisor ----
+        elif next_agent == "ActionSupervisor":
+            sup_history = ChatHistory()
+            sup_history.add_user_message(
+                "Validate the proposed action from this case_state:\n"
+                + json.dumps(case_state, ensure_ascii=False, indent=2)
+            )
+
+            sup_out = await invoke_agent(bundle.supervisor, sup_history)
+            sup_json = extract_json(sup_out)
+
+            if not sup_json:
+                sup_json = {
+                    "decision": "NEED_HUMAN",
+                    "reason": "Supervisor returned invalid response.",
+                }
+
+            case_state["last_supervisor_output"] = sup_json
+
+        # ---- ActionCommander ----
+        elif next_agent == "ActionCommander":
+            cmd_history = ChatHistory()
+            cmd_history.add_user_message(
+                "Execute the approved action from this case_state:\n"
+                + json.dumps(case_state, ensure_ascii=False, indent=2)
+            )
+
+            cmd_out = await invoke_agent(bundle.commander, cmd_history)
+            cmd_json = extract_json(cmd_out)
+
+            if not cmd_json:
+                cmd_json = {
+                    "status": "error",
+                    "user_message": "No se pudo procesar la acción.",
+                }
+
+            case_state["last_commander_output"] = cmd_json
+
+        # ---- HumanHandoff ----
+        elif next_agent == "HumanHandoff":
+            hh_history = ChatHistory()
+            hh_history.add_user_message(
+                "Escalate this case:\n"
+                + json.dumps(case_state, ensure_ascii=False, indent=2)
+            )
+
+            hh_out = await invoke_agent(bundle.handoff, hh_history)
+            hh_json = extract_json(hh_out)
+
+            user_msg = (
+                "Un agente humano se pondrá en contacto contigo pronto. "
+                "Gracias por tu paciencia."
+            )
+            if hh_json:
+                user_msg = hh_json.get("user_message", user_msg)
+
+            return user_msg, "requiere_humano"
+
+        else:
+            print(f"[WARN] Unknown agent '{next_agent}'. Escalating to HumanHandoff.")
+            case_state["last_supervisor_output"] = {
+                "decision": "NEED_HUMAN",
+                "reason": f"Unknown agent routing: {next_agent}",
+            }
+
+    # Exhausted max_internal iterations without a terminal state
+    print("[WARN] Pipeline exceeded max internal iterations. Escalating.")
+    return (
+        "No se pudo completar la solicitud. Un agente humano revisará el caso.",
+        "requiere_humano",
+    )

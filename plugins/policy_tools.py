@@ -1,140 +1,177 @@
+"""Policy tools plugin for Hermes OS (single-tenant).
+
+Validates whether a requested action is permitted under the company's
+configured policies. Reads directly from the root of ejemploinfo.json —
+no tenant routing required.
+"""
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, List, Optional
 
 from semantic_kernel.functions import kernel_function
 
 
 class PolicyTools:
-    """
-    Tools de políticas (Action Supervisor determinista).
-    Lee acciones/políticas desde el JSON del tenant.
-    """
+    """Plugin that enforces action policies for the Action Supervisor agent."""
 
-    def __init__(self, config_path: str = "config/ejemploinfo.json"):
+    def __init__(self, config_path: str = "config/ejemploinfo.json") -> None:
+        """Initialise the plugin.
+
+        Args:
+            config_path: Path to the single-tenant JSON config file.
+        """
         self._config_path = config_path
         self._cache: Optional[Dict[str, Any]] = None
 
     def _load(self) -> Dict[str, Any]:
+        """Load and cache the config file.
+
+        Returns:
+            Parsed config dict.
+        """
         if self._cache is None:
             self._cache = json.loads(Path(self._config_path).read_text(encoding="utf-8"))
         return self._cache
 
-    def _tenant(self, tenant_id: str) -> Dict[str, Any]:
-        cfg = self._load()
-        if "tenants" not in cfg or tenant_id not in cfg["tenants"]:
-            raise ValueError(f"Tenant '{tenant_id}' no existe en config.")
-        return cfg["tenants"][tenant_id]
-
     @kernel_function(
         name="validate_action_policy",
         description=(
-            "Valida si una acción puede ejecutarse según políticas del tenant. "
-            "Devuelve decision: APPROVE | NEED_CONFIRMATION | NEED_2FA | NEED_HUMAN | DENY, y reason."
-        )
+            "Validates whether an action can be executed under company policies. "
+            "Returns decision: APPROVE | NEED_CONFIRMATION | NEED_2FA | NEED_HUMAN | DENY, "
+            "and a reason string."
+        ),
     )
     def validate_action_policy(
         self,
-        tenant_id: str,
         action_name: str,
         params_json: str = "{}",
-        user_state_json: str = "{}"
+        user_state_json: str = "{}",
     ) -> str:
-        """
-        Parametros:
-          - tenant_id: id empresa
-          - action_name: nombre acción (ej 'cancel_order')
-          - params_json: JSON string con parámetros
-          - user_state_json: JSON string con estado usuario (ej. {"explicit_confirmation": true, "angry": false})
+        """Deterministically validate an action against company policy.
 
-        Retorna JSON string:
-          {"decision": "...", "reason": "...", "missing_params": [...]} (si aplica)
+        Args:
+            action_name: Name of the action to validate (e.g. 'cancel_order').
+            params_json: JSON string of the action's collected parameters.
+            user_state_json: JSON string of user state flags
+                             (e.g. {"explicit_confirmation": true, "angry": false}).
+
+        Returns:
+            JSON string with 'decision', 'reason', and optionally 'missing_params'.
         """
-        t = self._tenant(tenant_id)
-        actions: Dict[str, Any] = t.get("actions", {})
-        policies: Dict[str, Any] = t.get("policies", {})
+        cfg = self._load()
+        actions: Dict[str, Any] = cfg.get("actions", {})
+        policies: Dict[str, Any] = cfg.get("policies", {})
 
         try:
-            params = json.loads(params_json) if params_json else {}
+            params: Dict[str, Any] = json.loads(params_json) if params_json else {}
         except Exception:
             params = {}
 
         try:
-            user_state = json.loads(user_state_json) if user_state_json else {}
+            user_state: Dict[str, Any] = json.loads(user_state_json) if user_state_json else {}
         except Exception:
             user_state = {}
 
-        # 1) ¿Acción existe y está habilitada?
+        # 1) Does the action exist and is it enabled?
         if action_name not in actions:
-            return json.dumps({
-                "decision": "DENY",
-                "reason": f"Acción '{action_name}' no existe para este tenant."
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "decision": "DENY",
+                    "reason": f"Action '{action_name}' is not configured for this company.",
+                },
+                ensure_ascii=False,
+            )
 
-        spec = actions[action_name]
+        spec: Dict[str, Any] = actions[action_name]
         if not spec.get("enabled", False):
-            return json.dumps({
-                "decision": "DENY",
-                "reason": f"Acción '{action_name}' deshabilitada por el tenant."
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "decision": "DENY",
+                    "reason": f"Action '{action_name}' is disabled in company configuration.",
+                },
+                ensure_ascii=False,
+            )
 
-        # 2) Parámetros obligatorios
+        # 2) Required parameters present?
         required: List[str] = spec.get("required_params", [])
         missing = [p for p in required if p not in params or params.get(p) in (None, "", [])]
         if missing:
-            return json.dumps({
-                "decision": "DENY",
-                "reason": "Faltan parámetros obligatorios para ejecutar la acción.",
-                "missing_params": missing
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "decision": "DENY",
+                    "reason": "Missing required parameters for this action.",
+                    "missing_params": missing,
+                },
+                ensure_ascii=False,
+            )
 
-        # 3) Escalado por estado emocional (si el tenant lo quiere)
-        escalation = policies.get("escalation", {})
+        # 3) Escalate angry users if policy requires it
+        escalation: Dict[str, Any] = policies.get("escalation", {})
         if escalation.get("if_user_angry", False) and user_state.get("angry", False):
-            return json.dumps({
-                "decision": "NEED_HUMAN",
-                "reason": "El usuario está alterado; la política del tenant requiere handoff a humano."
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "decision": "NEED_HUMAN",
+                    "reason": "User is distressed; company policy requires human handoff.",
+                },
+                ensure_ascii=False,
+            )
 
-        # 4) Reglas de aprobación de la acción
-        approval_mode = spec.get("approval", "auto")  # auto | confirm | 2fa | human
-        explicit_confirmation = bool(user_state.get("explicit_confirmation", False))
+        # 4) Action-level approval mode
+        approval_mode: str = spec.get("approval", "auto")  # auto | confirm | 2fa | human
+        explicit_confirmation: bool = bool(user_state.get("explicit_confirmation", False))
 
         if approval_mode == "human":
-            return json.dumps({
-                "decision": "NEED_HUMAN",
-                "reason": "Esta acción requiere aprobación humana según configuración del tenant."
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "decision": "NEED_HUMAN",
+                    "reason": "This action requires human approval per company configuration.",
+                },
+                ensure_ascii=False,
+            )
 
         if approval_mode == "2fa":
             if not user_state.get("passed_2fa", False):
-                return json.dumps({
-                    "decision": "NEED_2FA",
-                    "reason": "Esta acción requiere 2FA y aún no está completado."
-                }, ensure_ascii=False)
+                return json.dumps(
+                    {
+                        "decision": "NEED_2FA",
+                        "reason": "This action requires 2FA which has not been completed.",
+                    },
+                    ensure_ascii=False,
+                )
 
         if approval_mode == "confirm":
             if not explicit_confirmation:
-                return json.dumps({
-                    "decision": "NEED_CONFIRMATION",
-                    "reason": "Necesito confirmación explícita del usuario para ejecutar esta acción."
-                }, ensure_ascii=False)
+                return json.dumps(
+                    {
+                        "decision": "NEED_CONFIRMATION",
+                        "reason": "Explicit user confirmation is required before executing this action.",
+                    },
+                    ensure_ascii=False,
+                )
 
-        # 5) Constraints simples (ej. no cancelar si status está en shipped/delivered)
-        # En hackatón normalmente no tienes status real; pero puedes validar si te lo pasan en params.
-        constraints = spec.get("constraints", {})
-        cannot_if_status_in = constraints.get("cannot_if_status_in", [])
+        # 5) Constraint checks (e.g. cannot cancel a shipped order)
+        constraints: Dict[str, Any] = spec.get("constraints", {})
+        cannot_if_status_in: List[str] = constraints.get("cannot_if_status_in", [])
         status = params.get("order_status")
         if status and status in cannot_if_status_in:
-            return json.dumps({
-                "decision": "DENY",
-                "reason": f"No se puede ejecutar '{action_name}' si el pedido está en estado '{status}'."
-            }, ensure_ascii=False)
+            return json.dumps(
+                {
+                    "decision": "DENY",
+                    "reason": (
+                        f"Cannot execute '{action_name}' when order status is '{status}'."
+                    ),
+                },
+                ensure_ascii=False,
+            )
 
-        # OK
-        return json.dumps({
-            "decision": "APPROVE",
-            "reason": "La acción cumple las políticas y puede ejecutarse."
-        }, ensure_ascii=False)
+        # All checks passed
+        return json.dumps(
+            {
+                "decision": "APPROVE",
+                "reason": "Action passes all policy checks and can be executed.",
+            },
+            ensure_ascii=False,
+        )
