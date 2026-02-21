@@ -1,0 +1,96 @@
+{
+  "empresa": "Clínica Salud Total",
+  "sector": "salud",
+  "tono_comunicacion": "profesional y empático",
+  "brand": {
+    "name": "Clínica Salud Total",
+    "language": "es",
+    "tone": "empático",
+    "forbidden_phrases": ["no podemos ayudarte", "eso no es nuestro problema"]
+  },
+  "policies": {
+    "pii": {
+      "can_request_email": true,
+      "can_request_dni": true
+    },
+    "escalation": {
+      "max_turns_without_progress": 4,
+      "if_user_angry": true
+    }
+  },
+  "actions": {
+    "agendar_cita": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "confirm",
+      "required_params": ["paciente_nombre", "especialidad", "fecha_preferida"],
+      "constraints": {
+        "cannot_if_status_in": []
+      }
+    },
+    "cancelar_cita": {
+      "enabled": true,
+      "risk": "medium",
+      "approval": "confirm",
+      "required_params": ["cita_id"],
+      "constraints": {
+        "cannot_if_status_in": ["en_curso", "completada"]
+      }
+    },
+    "solicitar_historial": {
+      "enabled": true,
+      "risk": "high",
+      "approval": "2fa",
+      "required_params": ["paciente_id", "tipo_documento"],
+      "constraints": {
+        "cannot_if_status_in": []
+      }
+    },
+    "derivar_urgencias": {
+      "enabled": true,
+      "risk": "high",
+      "approval": "human",
+      "required_params": ["paciente_nombre", "motivo_urgencia"],
+      "constraints": {
+        "cannot_if_status_in": []
+      }
+    }
+  },
+  "kb": [
+    {
+      "id": "politica_citas",
+      "title": "Política de citas médicas",
+      "tags": ["cita", "agendar", "reserva", "turno"],
+      "content": "Puedes agendar citas con 48 horas de antelación mínima. Para cancelar sin cargo debes avisar con al menos 24 horas de anticipación."
+    },
+    {
+      "id": "especialidades",
+      "title": "Especialidades disponibles",
+      "tags": ["especialidad", "médico", "doctor", "servicio"],
+      "content": "Ofrecemos: Medicina General, Cardiología, Pediatría, Traumatología, Ginecología, Psicología y Nutrición."
+    },
+    {
+      "id": "historial_clinico",
+      "title": "Acceso al historial clínico",
+      "tags": ["historial", "expediente", "registro", "documento"],
+      "content": "El paciente puede solicitar su historial clínico con verificación de identidad (DNI + código de autenticación enviado por SMS)."
+    },
+    {
+      "id": "urgencias",
+      "title": "Protocolo de urgencias",
+      "tags": ["urgencia", "emergencia", "guardia", "urgente"],
+      "content": "Ante síntomas graves llama al 112 o acude a urgencias. El agente derivará automáticamente a un médico de guardia si detecta urgencia."
+    }
+  ],
+  "api": {
+    "base_url": "https://mock.api",
+    "auth": { "type": "none" },
+    "timeout_s": 10,
+    "action_routes": {
+      "agendar_cita": { "method": "POST", "path": "/citas/nueva" },
+      "cancelar_cita": { "method": "POST", "path": "/citas/{cita_id}/cancelar" },
+      "solicitar_historial": { "method": "GET", "path": "/pacientes/{paciente_id}/historial" },
+      "derivar_urgencias": { "method": "POST", "path": "/urgencias/derivar" }
+    }
+  }
+}

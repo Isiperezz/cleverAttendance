@@ -9,11 +9,13 @@ blocked.
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 from typing import Any, Dict, List, Optional
 
 try:
     from pocketbase import PocketBase
-    from pocketbase.utils import ClientResponseError
+    from pocketbase.errors import ClientResponseError
 except ImportError:  # pragma: no cover
     PocketBase = None  # type: ignore
     ClientResponseError = Exception  # type: ignore
@@ -60,12 +62,28 @@ class PocketBaseClient:
         performs a lightweight probe (get_list with page_size=1) to verify
         connectivity early and surface errors at startup.
 
+        If PB_SUPERUSER_EMAIL and PB_SUPERUSER_PASSWORD are set in the
+        environment, authenticates as superuser so the client can perform
+        update/delete operations without relying on collection rules.
+
         Raises:
             ConnectionError: If PocketBase is unreachable or the collection
                 does not exist.
         """
         try:
             self._pb = PocketBase(self._base_url)
+
+            # Authenticate as superuser if credentials are provided.
+            email = os.getenv("PB_SUPERUSER_EMAIL", "")
+            password = os.getenv("PB_SUPERUSER_PASSWORD", "")
+            if email and password:
+                await asyncio.to_thread(
+                    self._pb.collection("_superusers").auth_with_password,
+                    email,
+                    password,
+                )
+                print(f"[INFO] PocketBase authenticated as superuser: {email}")
+
             # Probe: confirm the collection exists and PocketBase responds.
             await asyncio.to_thread(
                 self._pb.collection(COLLECTION).get_list, 1, 1
@@ -122,11 +140,51 @@ class PocketBaseClient:
         """Fetch the single oldest pending message, or None if the queue is empty.
 
         Returns:
-            A record dict with at minimum 'id', 'mensaje_cliente',
-            and 'estado' keys. None if no pending records exist.
+            A record dict with at minimum 'id', 'contenido', and 'estado' keys.
+            None if no pending records exist.
         """
         records = await self.fetch_pending_messages(page_size=1)
         return records[0] if records else None
+
+    async def fetch_conversation_history(
+        self, conversation_id: str
+    ) -> List[Dict[str, Any]]:
+        """Fetch all resolved/escalated records belonging to a conversation thread.
+
+        Returns records sorted by creation date ascending so they can be
+        replayed in order to rebuild a ChatHistory for the AI.
+
+        Only records with a non-pending estado are returned — we want the
+        completed AI turns, not the current in-flight message.
+
+        Args:
+            conversation_id: The shared conversation_id linking all turns.
+
+        Returns:
+            List of record dicts ordered oldest-first. Empty list on error
+            or if no prior turns exist.
+        """
+        if not conversation_id:
+            return []
+        pb = self._require_connection()
+        try:
+            result = await asyncio.to_thread(
+                pb.collection(COLLECTION).get_list,
+                1,
+                200,
+                {
+                    "filter": (
+                        f"conversation_id='{conversation_id}'"
+                        " && estado!='pendiente'"
+                        " && estado!='procesando'"
+                    ),
+                    "sort": "created",
+                },
+            )
+            return [self._record_to_dict(r) for r in result.items]
+        except ClientResponseError as exc:
+            print(f"[WARN] PocketBase conversation history fetch error: {exc}")
+            return []
 
     # ------------------------------------------------------------------
     # Write
@@ -157,14 +215,19 @@ class PocketBaseClient:
     async def resolve_message(
         self,
         record_id: str,
-        response_content: str,
+        context_dict: Dict[str, Any],
         estado: str = "resuelto",
     ) -> None:
-        """Save the AI response and mark the message as resolved.
+        """Save the structured AI response and mark the message as resolved.
+
+        Serialises context_dict to JSON before writing so PocketBase stores
+        it in the json-typed respuesta_contenido field correctly. The dict
+        must conform to the schema:
+          {"mensaje": str, "contexto": list, "escalation_reason": str}
 
         Args:
             record_id: PocketBase record ID.
-            response_content: Final AI-generated message to store.
+            context_dict: Structured response payload from process_message().
             estado: 'resuelto' for successful completions, 'requiere_humano'
                     for escalations or errors.
         """
@@ -173,29 +236,57 @@ class PocketBaseClient:
             pb.collection(COLLECTION).update,
             record_id,
             {
-                "respuesta_contenido": response_content,
+                "respuesta_contenido": json.dumps(context_dict, ensure_ascii=False),
                 "estado": estado,
             },
         )
+
+    async def delete_message(self, record_id: str) -> None:
+        """Delete a resolved record from the collection.
+
+        Called after a message is resolved by the AI so that resolved records
+        never accumulate in the database. Only records that required human
+        intervention are kept (estado='requiere_humano').
+
+        Args:
+            record_id: PocketBase record ID to delete.
+        """
+        pb = self._require_connection()
+        try:
+            await asyncio.to_thread(
+                pb.collection(COLLECTION).delete,
+                record_id,
+            )
+        except ClientResponseError as exc:
+            print(f"[WARN] Could not delete record {record_id}: {exc}")
 
     async def mark_requires_human(self, record_id: str, reason: str = "") -> None:
         """Mark a record as requiring human intervention.
 
         Used in error handlers to ensure records never get stuck in
-        'procesando' indefinitely.
+        'procesando' indefinitely. Intentionally swallows exceptions —
+        this is a best-effort safety net.
 
         Args:
             record_id: PocketBase record ID.
             reason: Optional short explanation stored in respuesta_contenido.
         """
         pb = self._require_connection()
+        error_payload = json.dumps(
+            {
+                "mensaje": reason or "Error interno. Requiere revisión humana.",
+                "contexto": ["Error interno en el pipeline de agentes."],
+                "escalation_reason": "pipeline_error",
+            },
+            ensure_ascii=False,
+        )
         try:
             await asyncio.to_thread(
                 pb.collection(COLLECTION).update,
                 record_id,
                 {
                     "estado": "requiere_humano",
-                    "respuesta_contenido": reason or "Error interno. Requiere revisión humana.",
+                    "respuesta_contenido": error_payload,
                 },
             )
         except Exception as exc:

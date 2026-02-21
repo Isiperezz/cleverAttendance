@@ -5,9 +5,11 @@ processes each one through the single-tenant multi-agent pipeline, and writes
 the final response back to PocketBase.
 
 Collection schema (mensajes_entrantes):
-  - mensaje_cliente   (text)   — inbound customer message
-  - estado            (text)   — 'pendiente' | 'procesando' | 'resuelto' | 'requiere_humano'
-  - respuesta_contenido (text) — AI-generated response written back on completion
+  - contenido          (text)   — inbound customer message
+  - conversation_id    (text)   — groups messages into a thread
+  - role               (text)   — 'user' or 'assistant'
+  - estado             (text)   — 'pendiente' | 'procesando' | 'resuelto' | 'requiere_humano'
+  - respuesta_contenido (json)  — structured AI response written back on completion
 
 Run with:
   python main.py
@@ -26,10 +28,12 @@ Environment variables (read from .env):
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from typing import Any, Dict
 
 from dotenv import load_dotenv
+from semantic_kernel.contents import ChatHistory
 
 from database.pb_client import PocketBaseClient
 from pipeline.engine import AgentBundle, process_message
@@ -48,17 +52,19 @@ async def process_record(
     """Lock, process, and resolve a single PocketBase record.
 
     Locks the record to 'procesando' to prevent duplicate processing,
-    runs the message through the pipeline, then writes the result back.
+    loads any prior conversation turns to give the AI memory, runs the
+    message through the pipeline, then writes the structured result back.
     Any unhandled exception marks the record as 'requiere_humano' so it
     is never left stuck in 'procesando'.
 
     Args:
-        record: Record dict with at least 'id' and 'mensaje_cliente' keys.
+        record: Record dict with at least 'id', 'contenido', and 'conversation_id' keys.
         bundle: Pre-built AgentBundle (kernel + 5 agents), shared across workers.
         client: Connected PocketBaseClient instance.
     """
     record_id: str = record["id"]
-    mensaje: str = record.get("mensaje_cliente", "")
+    mensaje: str = record.get("contenido", "")
+    conversation_id: str = record.get("conversation_id", "")
 
     # Acquire the processing lock — skip if already claimed by another worker
     locked = await client.lock_message(record_id)
@@ -70,13 +76,48 @@ async def process_record(
     print(f"[INFO] Message: {mensaje!r}")
 
     try:
-        response_text, estado = await process_message(
+        # Build conversation history from prior turns so the AI has memory
+        prior_history: ChatHistory = ChatHistory()
+        if conversation_id:
+            prior_records = await client.fetch_conversation_history(conversation_id)
+            for pr in prior_records:
+                if pr.get("id") == record_id:
+                    # Skip the current record — we haven't resolved it yet
+                    continue
+                user_msg = pr.get("contenido", "")
+                if user_msg:
+                    prior_history.add_user_message(user_msg)
+                # Extract the AI's response text from the stored JSON payload
+                raw_resp = pr.get("respuesta_contenido")
+                if raw_resp:
+                    if isinstance(raw_resp, dict):
+                        ai_msg = raw_resp.get("mensaje", "")
+                    elif isinstance(raw_resp, str):
+                        try:
+                            parsed = json.loads(raw_resp)
+                            ai_msg = parsed.get("mensaje", raw_resp) if isinstance(parsed, dict) else raw_resp
+                        except ValueError:
+                            ai_msg = raw_resp
+                    else:
+                        ai_msg = str(raw_resp)
+                    if ai_msg:
+                        prior_history.add_assistant_message(ai_msg)
+
+        response_text, estado, context_dict = await process_message(
             user_input=mensaje,
             bundle=bundle,
+            prior_history=prior_history if prior_history.messages else None,
         )
-        await client.resolve_message(record_id, response_text, estado)
+        await client.resolve_message(record_id, context_dict, estado)
         print(f"[INFO] Record {record_id} done | estado={estado}")
         print(f"[INFO] Response: {response_text!r}")
+
+        # Resolved records are ephemeral — delete them immediately after the
+        # frontend receives the response via realtime subscription.
+        # Only requiere_humano records are kept for human review.
+        if estado == "resuelto":
+            await client.delete_message(record_id)
+            print(f"[INFO] Record {record_id} deleted (resuelto records are ephemeral).")
 
     except Exception as exc:  # noqa: BLE001
         reason = f"Pipeline error: {exc}"

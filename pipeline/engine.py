@@ -4,15 +4,23 @@ Provides build_kernel(), extract_json(), invoke_agent(), AgentBundle, and the
 core process_message() orchestration loop.
 
 process_message() has no input() or print() calls — it is a pure async
-function that returns (response_text, estado) so it can be driven by any
-caller (interactive REPL, PocketBase polling loop, HTTP endpoint, etc.).
+function that returns (response_text, estado, context_dict) so it can be
+driven by any caller (interactive REPL, PocketBase polling loop, HTTP
+endpoint, etc.).
+
+context_dict schema:
+  {
+    "mensaje": str,            # user-facing Spanish message
+    "contexto": list[str],     # bullet points for admin AIContextBlock (escalations)
+    "escalation_reason": str,  # raw escalation reason (escalations only)
+  }
 """
 
 from __future__ import annotations
 
 import json
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 from semantic_kernel import Kernel
@@ -160,7 +168,8 @@ class AgentBundle:
 async def process_message(
     user_input: str,
     bundle: AgentBundle,
-) -> Tuple[str, str]:
+    prior_history: Optional[ChatHistory] = None,
+) -> Tuple[str, str, Dict[str, Any]]:
     """Run a single user message through the full multi-agent pipeline.
 
     This is the core reusable unit. It has no input() or print() calls and
@@ -169,11 +178,17 @@ async def process_message(
     Args:
         user_input: The customer's raw message text.
         bundle: A pre-built AgentBundle (kernel + all 5 agents).
+        prior_history: Optional ChatHistory built from prior conversation
+            turns, prepended before the current user message so the AI has
+            full conversational context.
 
     Returns:
-        A tuple of (response_text, estado) where:
+        A tuple of (response_text, estado, context_dict) where:
           - response_text is the final Spanish message for the customer.
           - estado is 'resuelto' or 'requiere_humano'.
+          - context_dict is a structured dict ready to write to
+            respuesta_contenido in PocketBase:
+            {"mensaje": str, "contexto": list, "escalation_reason": str}
     """
     # Initialise case state — no tenant_id in single-tenant mode
     case_state: Dict[str, Any] = {
@@ -185,8 +200,11 @@ async def process_message(
         "denial_reason": None,
     }
 
-    # Build user-facing history with the single inbound message
+    # Build user-facing history — prepend prior turns if provided
     user_history = ChatHistory()
+    if prior_history is not None:
+        for msg in prior_history.messages:
+            user_history.messages.append(msg)
     user_history.add_user_message(user_input)
 
     # Run the Receiver to extract intent + params
@@ -202,7 +220,7 @@ async def process_message(
 
     if not handoff_ready:
         # Receiver responded conversationally (e.g. asked for a missing param)
-        return rec_out, "resuelto"
+        return rec_out, "resuelto", {"mensaje": rec_out, "contexto": [], "escalation_reason": ""}
 
     # Handoff JSON ready — enter the orchestrator-driven internal loop
     case_state["last_receiver_output"] = rec_json
@@ -231,28 +249,45 @@ async def process_message(
                 "user_message",
                 "Tu solicitud ha sido procesada correctamente.",
             )
-            return user_msg, "resuelto"
+            return user_msg, "resuelto", {"mensaje": user_msg, "contexto": [], "escalation_reason": ""}
 
         # ---- Receiver re-entry (confirmation / 2FA / denial) ----
         elif next_agent == "Receiver":
             # In the autonomous polling context there is no human available to
             # respond to a confirmation prompt in real time — escalate.
-            new_cs = orch_json.get("input_to_next", {}).get("case_state", {})
+            new_cs = orch_json.get("input_to_next", {})
+            if not isinstance(new_cs, dict):
+                new_cs = {}
+            new_cs = new_cs.get("case_state", {})
+            if not isinstance(new_cs, dict):
+                new_cs = {}
             if new_cs.get("needs_confirmation") or new_cs.get("needs_2fa"):
-                return (
+                msg = (
                     "La solicitud requiere confirmación o 2FA del cliente. "
-                    "Un agente humano tomará el caso.",
+                    "Un agente humano tomará el caso."
+                )
+                return (
+                    msg,
                     "requiere_humano",
+                    {
+                        "mensaje": msg,
+                        "contexto": ["Se requiere confirmación adicional del cliente."],
+                        "escalation_reason": "needs_confirmation_or_2fa",
+                    },
                 )
             if new_cs.get("denial_reason"):
                 denial = new_cs["denial_reason"]
-                return (
-                    f"La acción no pudo completarse: {denial}",
-                    "resuelto",
-                )
+                msg = f"La acción no pudo completarse: {denial}"
+                return msg, "resuelto", {"mensaje": msg, "contexto": [], "escalation_reason": ""}
+            msg = "No se pudo determinar el siguiente paso. Un agente humano revisará."
             return (
-                "No se pudo determinar el siguiente paso. Un agente humano revisará.",
+                msg,
                 "requiere_humano",
+                {
+                    "mensaje": msg,
+                    "contexto": ["El enrutamiento del agente no pudo determinar el siguiente paso."],
+                    "escalation_reason": "routing_indeterminate",
+                },
             )
 
         # ---- ActionSupervisor ----
@@ -304,14 +339,45 @@ async def process_message(
             hh_out = await invoke_agent(bundle.handoff, hh_history)
             hh_json = extract_json(hh_out)
 
-            user_msg = (
+            default_msg = (
                 "Un agente humano se pondrá en contacto contigo pronto. "
                 "Gracias por tu paciencia."
             )
-            if hh_json:
-                user_msg = hh_json.get("user_message", user_msg)
+            user_msg = default_msg
+            contexto: List[str] = []
+            escalation_reason = "human_handoff"
 
-            return user_msg, "requiere_humano"
+            if hh_json:
+                user_msg = hh_json.get("user_message", default_msg)
+                escalation_reason = hh_json.get("escalation_reason", "human_handoff")
+                # Build bullet list for the admin panel AIContextBlock
+                raw_summary = hh_json.get("case_summary", "")
+                if isinstance(raw_summary, list):
+                    contexto = [str(item) for item in raw_summary]
+                elif isinstance(raw_summary, dict):
+                    contexto = [
+                        f"{k}: {v}"
+                        for k, v in raw_summary.items()
+                        if v is not None
+                    ]
+                elif isinstance(raw_summary, str) and raw_summary:
+                    contexto = [raw_summary]
+                # Enrich with receiver intent if available
+                rec = case_state.get("last_receiver_output") or {}
+                if isinstance(rec, dict):
+                    intent = rec.get("intent", "")
+                    if intent:
+                        contexto.insert(0, f"Intención detectada: {intent}")
+
+            return (
+                user_msg,
+                "requiere_humano",
+                {
+                    "mensaje": user_msg,
+                    "contexto": contexto,
+                    "escalation_reason": escalation_reason,
+                },
+            )
 
         else:
             print(f"[WARN] Unknown agent '{next_agent}'. Escalating to HumanHandoff.")
@@ -322,7 +388,13 @@ async def process_message(
 
     # Exhausted max_internal iterations without a terminal state
     print("[WARN] Pipeline exceeded max internal iterations. Escalating.")
+    msg = "No se pudo completar la solicitud. Un agente humano revisará el caso."
     return (
-        "No se pudo completar la solicitud. Un agente humano revisará el caso.",
+        msg,
         "requiere_humano",
+        {
+            "mensaje": msg,
+            "contexto": ["Se agotaron los intentos internos del pipeline."],
+            "escalation_reason": "max_iterations_exceeded",
+        },
     )

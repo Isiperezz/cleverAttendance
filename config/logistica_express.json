@@ -1,0 +1,102 @@
+{
+  "empresa": "LogísticaExpress",
+  "sector": "logística",
+  "tono_comunicacion": "ágil y resolutivo",
+  "brand": {
+    "name": "LogísticaExpress",
+    "language": "es",
+    "tone": "directo",
+    "forbidden_phrases": ["no sé dónde está tu paquete", "eso no depende de nosotros"]
+  },
+  "policies": {
+    "pii": {
+      "can_request_email": true,
+      "can_request_dni": false
+    },
+    "escalation": {
+      "max_turns_without_progress": 5,
+      "if_user_angry": true
+    }
+  },
+  "actions": {
+    "rastrear_envio": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["numero_seguimiento"],
+      "constraints": {
+        "cannot_if_status_in": []
+      }
+    },
+    "reprogramar_entrega": {
+      "enabled": true,
+      "risk": "medium",
+      "approval": "confirm",
+      "required_params": ["numero_seguimiento", "nueva_fecha", "nueva_direccion"],
+      "constraints": {
+        "cannot_if_status_in": ["entregado", "devuelto"]
+      }
+    },
+    "reportar_incidencia": {
+      "enabled": true,
+      "risk": "medium",
+      "approval": "confirm",
+      "required_params": ["numero_seguimiento", "tipo_incidencia", "descripcion"],
+      "constraints": {
+        "cannot_if_status_in": ["entregado"]
+      }
+    },
+    "solicitar_devolucion": {
+      "enabled": true,
+      "risk": "high",
+      "approval": "human",
+      "required_params": ["numero_seguimiento", "motivo_devolucion"],
+      "constraints": {
+        "cannot_if_status_in": ["en_transito", "en_reparto"]
+      }
+    }
+  },
+  "kb": [
+    {
+      "id": "rastreo_envio",
+      "title": "Cómo rastrear mi envío",
+      "tags": ["rastrear", "seguimiento", "localizar", "dónde", "paquete"],
+      "content": "Puedes rastrear tu envío con el número de seguimiento de 12 dígitos que recibiste por email. La información se actualiza cada 2 horas."
+    },
+    {
+      "id": "tiempos_entrega",
+      "title": "Tiempos de entrega",
+      "tags": ["entrega", "plazo", "tiempo", "cuándo", "demora"],
+      "content": "Envío estándar: 3-5 días hábiles. Envío express: 24-48 horas. Envío internacional: 7-15 días hábiles según destino."
+    },
+    {
+      "id": "reprogramacion",
+      "title": "Reprogramar fecha de entrega",
+      "tags": ["reprogramar", "cambiar", "fecha", "dirección", "entrega"],
+      "content": "Puedes reprogramar la entrega hasta las 20:00 del día anterior al intento de entrega, siempre que el paquete no esté ya en reparto."
+    },
+    {
+      "id": "incidencias",
+      "title": "Reportar pérdida o daño",
+      "tags": ["perdido", "dañado", "roto", "incidencia", "reclamación"],
+      "content": "Si tu envío llegó dañado o no aparece tras 48 horas del plazo estimado, abre una incidencia. Resolución en 5 días hábiles con indemnización según seguro contratado."
+    },
+    {
+      "id": "devoluciones",
+      "title": "Política de devoluciones",
+      "tags": ["devolver", "devolución", "reenvío", "retornar"],
+      "content": "Las devoluciones deben solicitarse antes de que el paquete salga del almacén de destino. Una vez en reparto o entregado, se gestiona como nuevo envío."
+    }
+  ],
+  "api": {
+    "base_url": "https://mock.api",
+    "auth": { "type": "none" },
+    "timeout_s": 10,
+    "action_routes": {
+      "rastrear_envio": { "method": "GET", "path": "/envios/{numero_seguimiento}/estado" },
+      "reprogramar_entrega": { "method": "POST", "path": "/envios/{numero_seguimiento}/reprogramar" },
+      "reportar_incidencia": { "method": "POST", "path": "/envios/{numero_seguimiento}/incidencia" },
+      "solicitar_devolucion": { "method": "POST", "path": "/envios/{numero_seguimiento}/devolucion" }
+    }
+  }
+}
