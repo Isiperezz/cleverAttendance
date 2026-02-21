@@ -1,0 +1,73 @@
+services:
+
+  # ── PocketBase (base de datos) ──────────────────────────────────────────────
+  pocketbase:
+    build:
+      context: ./frontend/apps/pocketbase
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    volumes:
+      - pocketbase_data:/pb_data
+    environment:
+      PB_ENCRYPTION_KEY: ${PB_ENCRYPTION_KEY:-changeme_use_a_32char_random_key}
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8090/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── API Node.js (Express) ───────────────────────────────────────────────────
+  api:
+    build:
+      context: ./frontend/apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      CORS_ORIGIN: "http://localhost:3000"
+      POCKETBASE_URL: http://pocketbase:8090
+    ports:
+      - "3001:3001"
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+
+  # ── Frontend React/Vite (nginx) ─────────────────────────────────────────────
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.web
+      args:
+        VITE_POCKETBASE_URL: http://localhost:8090
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+      - pocketbase
+
+  # ── Backend Python (Hermes OS) ──────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    restart: unless-stopped
+    environment:
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-02-15-preview}
+      AZURE_OPENAI_DEPLOYMENT_NAME: ${AZURE_OPENAI_DEPLOYMENT_NAME:-gpt-4o-mini}
+      POCKETBASE_URL: http://pocketbase:8090
+      TENANT_CONFIG_PATH: config/ejemploinfo.json
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-2}
+      MAX_CONCURRENT_WORKERS: ${MAX_CONCURRENT_WORKERS:-3}
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+    volumes:
+      - ./config:/app/config:ro
+
+volumes:
+  pocketbase_data:
