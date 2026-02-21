@@ -6,6 +6,8 @@ import TicketQueue from '@/components/dashboard/TicketQueue.jsx';
 import TicketDetail from '@/components/dashboard/TicketDetail.jsx';
 import { useToast } from '@/components/ui/use-toast';
 
+const API_BASE = '/hcgi/api';
+
 const HermesDashboard = () => {
   const [tickets, setTickets] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -13,6 +15,54 @@ const HermesDashboard = () => {
   // draft is owned here so QuickActions (grandchild) can read it via props
   const [draft, setDraft] = useState('');
   const { toast } = useToast();
+
+  // Tenant config state — derived from the selected ticket or manual selection
+  const [availableConfigs, setAvailableConfigs] = useState([]);
+  const [tenantConfigContent, setTenantConfigContent] = useState(null);
+  const [activeTenantPath, setActiveTenantPath] = useState('');
+
+  // Fetch available configs on mount
+  useEffect(() => {
+    const fetchConfigs = async () => {
+      try {
+        const resp = await fetch(`${API_BASE}/configs`);
+        if (resp.ok) {
+          const data = await resp.json();
+          setAvailableConfigs(data);
+        }
+      } catch (err) {
+        console.error('Error fetching configs:', err);
+      }
+    };
+    fetchConfigs();
+  }, []);
+
+  // When the selected ticket changes, auto-detect its tenant config
+  useEffect(() => {
+    if (!selectedTicket) {
+      setTenantConfigContent(null);
+      setActiveTenantPath('');
+      return;
+    }
+
+    const tenantPath = selectedTicket.tenant_config || 'config/ejemploinfo.json';
+    setActiveTenantPath(tenantPath);
+
+    // Fetch the config content
+    const filename = tenantPath.replace('config/', '');
+    const fetchConfig = async () => {
+      try {
+        const resp = await fetch(`${API_BASE}/configs/${filename}`);
+        if (resp.ok) {
+          const data = await resp.json();
+          setTenantConfigContent(data);
+        }
+      } catch (err) {
+        console.error('Error fetching tenant config:', err);
+      }
+    };
+    fetchConfig();
+  }, [selectedTicket?.id, selectedTicket?.tenant_config]);
 
   useEffect(() => {
     fetchTickets();
@@ -75,7 +125,10 @@ const HermesDashboard = () => {
 
   return (
     <div className="h-screen bg-[#111111] flex flex-col font-sans selection:bg-[#00A4EF] selection:text-white overflow-hidden">
-      <Header />
+      <Header
+        activeTenantPath={activeTenantPath}
+        availableConfigs={availableConfigs}
+      />
 
       <main className="flex-1 p-4 min-h-0 overflow-hidden">
         <div className="max-w-[1600px] mx-auto h-full">
@@ -96,6 +149,7 @@ const HermesDashboard = () => {
               ticket={selectedTicket}
               draft={draft}
               setDraft={setDraft}
+              tenantConfig={tenantConfigContent}
             />
           </div>
         </div>

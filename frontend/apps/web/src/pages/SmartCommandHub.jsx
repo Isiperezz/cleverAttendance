@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { LayoutDashboard, X, User, Bot, AlertTriangle, ShieldCheck, RotateCcw } from 'lucide-react';
+import { LayoutDashboard, X, User, Bot, AlertTriangle, ShieldCheck, RotateCcw, Building2, ChevronDown, Lock } from 'lucide-react';
 import pb from '@/lib/pocketbaseClient';
 import InputBar from '@/components/hub/InputBar.jsx';
 import { useToast } from '@/components/ui/use-toast';
@@ -11,6 +11,9 @@ import { useToast } from '@/components/ui/use-toast';
 // ---------------------------------------------------------------------------
 
 const SESSION_KEY = 'hermes_conversation_id';
+const TENANT_KEY = 'hermes_tenant_config';
+const DEFAULT_TENANT = 'config/ejemploinfo.json';
+const API_BASE = '/hcgi/api';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -208,18 +211,56 @@ const SmartCommandHub = () => {
   const [conversationEnded, setConversationEnded] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
 
+  // Tenant selector state
+  const [availableConfigs, setAvailableConfigs] = useState([]);
+  const [selectedTenant, setSelectedTenant] = useState(
+    () => sessionStorage.getItem(TENANT_KEY) || DEFAULT_TENANT
+  );
+  const [tenantDropdownOpen, setTenantDropdownOpen] = useState(false);
+
   // conversation_id persisted in sessionStorage so it survives navigation
   const conversationIdRef = useRef(getOrCreateConversationId());
   const subscriptionsRef = useRef({});  // record_id → unsubscribe fn
   const conversationUnsubRef = useRef(null);  // conversation-level subscription
   const knownRecordIdsRef = useRef(new Set()); // track records we already show
   const bottomRef = useRef(null);
+  const tenantDropdownRef = useRef(null);
   const { toast } = useToast();
+
+  // Whether switching is locked (conversation has started)
+  const isTenantLocked = hasInteracted && !conversationEnded;
 
   // Auto-scroll to bottom whenever messages change
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // Fetch available configs from the API on mount
+  useEffect(() => {
+    const fetchConfigs = async () => {
+      try {
+        const resp = await fetch(`${API_BASE}/configs`);
+        if (resp.ok) {
+          const data = await resp.json();
+          setAvailableConfigs(data);
+        }
+      } catch (err) {
+        console.error('Error fetching configs:', err);
+      }
+    };
+    fetchConfigs();
+  }, []);
+
+  // Close tenant dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (tenantDropdownRef.current && !tenantDropdownRef.current.contains(e.target)) {
+        setTenantDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // -----------------------------------------------------------------------
   // On mount: load existing conversation history from PocketBase and
@@ -467,6 +508,7 @@ const SmartCommandHub = () => {
           estado: 'pendiente',
           conversation_id: conversationIdRef.current,
           role: 'user',
+          tenant_config: selectedTenant,
           timestamp: new Date().toISOString(),
         },
         { $autoCancel: false }
@@ -533,6 +575,27 @@ const SmartCommandHub = () => {
     setIsProcessing(false);
     toast({ title: 'Cancelado', description: 'La solicitud ha sido cancelada.' });
   };
+
+  // -----------------------------------------------------------------------
+  // Tenant selector
+  // -----------------------------------------------------------------------
+  const handleSelectTenant = (configPath) => {
+    if (isTenantLocked) return;
+    setSelectedTenant(configPath);
+    sessionStorage.setItem(TENANT_KEY, configPath);
+    setTenantDropdownOpen(false);
+    const cfg = availableConfigs.find((c) => c.path === configPath);
+    toast({
+      title: 'Empresa seleccionada',
+      description: cfg ? cfg.empresa : configPath,
+    });
+  };
+
+  // Helper to get the selected company's display name
+  const selectedCompanyName = (() => {
+    const cfg = availableConfigs.find((c) => c.path === selectedTenant);
+    return cfg ? cfg.empresa : selectedTenant.replace('config/', '').replace('.json', '');
+  })();
 
   // -----------------------------------------------------------------------
   // Reset conversation — new ID, clean state, fresh subscriptions
@@ -613,13 +676,63 @@ const SmartCommandHub = () => {
         <h1 className="text-lg font-semibold text-white tracking-tight">
           Asistencia al Cliente
         </h1>
-        <Link
-          to="/dashboard"
-          className="flex items-center gap-2 bg-secondary-bg hover:bg-[#3E3E42] text-white px-4 py-2 rounded-lg transition-colors border border-border-subtle text-sm font-medium"
-        >
-          <LayoutDashboard size={16} className="text-ms-blue" />
-          Hermes Dashboard
-        </Link>
+
+        <div className="flex items-center gap-4">
+          {/* Tenant selector */}
+          <div className="relative" ref={tenantDropdownRef}>
+            <button
+              onClick={() => !isTenantLocked && setTenantDropdownOpen((v) => !v)}
+              disabled={isTenantLocked}
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
+                isTenantLocked
+                  ? 'bg-[#1E1E1E] border-[#3E3E42] text-[#666] cursor-not-allowed'
+                  : 'bg-secondary-bg hover:bg-[#3E3E42] border-border-subtle text-white cursor-pointer'
+              }`}
+              title={isTenantLocked ? 'No puedes cambiar de empresa durante una conversacion activa' : 'Seleccionar empresa'}
+            >
+              {isTenantLocked ? (
+                <Lock size={14} className="text-[#666]" />
+              ) : (
+                <Building2 size={14} className="text-[#7FBA00]" />
+              )}
+              <span className="max-w-[160px] truncate">{selectedCompanyName}</span>
+              {!isTenantLocked && <ChevronDown size={14} className="text-[#AAAAAA]" />}
+            </button>
+
+            {tenantDropdownOpen && !isTenantLocked && (
+              <div className="absolute right-0 top-full mt-2 w-64 bg-[#252526] border border-[#3E3E42] rounded-xl shadow-xl overflow-hidden z-50">
+                <div className="px-3 py-2 border-b border-[#3E3E42]">
+                  <p className="text-xs text-[#AAAAAA] font-medium">Seleccionar empresa</p>
+                </div>
+                {availableConfigs.map((cfg) => (
+                  <button
+                    key={cfg.path}
+                    onClick={() => handleSelectTenant(cfg.path)}
+                    className={`w-full text-left px-4 py-3 text-sm transition-colors hover:bg-[#3E3E42] flex flex-col gap-0.5 ${
+                      cfg.path === selectedTenant ? 'bg-[#00A4EF]/10 border-l-2 border-[#00A4EF]' : ''
+                    }`}
+                  >
+                    <span className="text-white font-medium">{cfg.empresa}</span>
+                    {cfg.sector && (
+                      <span className="text-[#AAAAAA] text-xs">{cfg.sector}</span>
+                    )}
+                  </button>
+                ))}
+                {availableConfigs.length === 0 && (
+                  <p className="px-4 py-3 text-sm text-[#AAAAAA]">Cargando...</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <Link
+            to="/dashboard"
+            className="flex items-center gap-2 bg-secondary-bg hover:bg-[#3E3E42] text-white px-4 py-2 rounded-lg transition-colors border border-border-subtle text-sm font-medium"
+          >
+            <LayoutDashboard size={16} className="text-ms-blue" />
+            Hermes Dashboard
+          </Link>
+        </div>
       </header>
 
       {/* Chat thread */}

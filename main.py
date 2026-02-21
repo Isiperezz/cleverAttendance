@@ -1,8 +1,9 @@
-"""Hermes OS — Autonomous PocketBase polling backend (single-tenant).
+"""Hermes OS — Autonomous PocketBase polling backend (multi-tenant).
 
 Polls the mensajes_entrantes collection for records with estado='pendiente',
-processes each one through the single-tenant multi-agent pipeline, and writes
-the final response back to PocketBase.
+processes each one through the multi-agent pipeline using the tenant config
+specified in the record's tenant_config field, and writes the final response
+back to PocketBase.
 
 Collection schema (mensajes_entrantes):
   - contenido          (text)   — inbound customer message
@@ -10,6 +11,7 @@ Collection schema (mensajes_entrantes):
   - role               (text)   — 'user' or 'assistant'
   - estado             (text)   — 'pendiente' | 'procesando' | 'resuelto' | 'requiere_humano'
   - respuesta_contenido (json)  — structured AI response written back on completion
+  - tenant_config      (text)   — path to the tenant JSON config (e.g. 'config/ejemploinfo.json')
 
 Run with:
   python main.py
@@ -20,7 +22,7 @@ Environment variables (read from .env):
   AZURE_OPENAI_API_KEY        — Azure OpenAI API key
   AZURE_OPENAI_API_VERSION    — API version string
   AZURE_OPENAI_DEPLOYMENT_NAME — Model deployment name
-  TENANT_CONFIG_PATH          — Path to config JSON (default: config/ejemploinfo.json)
+  TENANT_CONFIG_PATH          — Default config path (default: config/ejemploinfo.json)
   POLL_INTERVAL_SECONDS       — Seconds between poll cycles (default: 2)
   MAX_CONCURRENT_WORKERS      — Max messages processed in parallel per cycle (default: 3)
 """
@@ -185,25 +187,33 @@ async def _run_summarizer(
 
 async def process_record(
     record: Dict[str, Any],
-    bundle: AgentBundle,
+    default_bundle: AgentBundle,
     client: PocketBaseClient,
 ) -> None:
     """Lock, process, and resolve a single PocketBase record.
 
     Locks the record to 'procesando' to prevent duplicate processing,
-    loads any prior conversation turns to give the AI memory, runs the
+    loads any prior conversation turns to give the AI memory, selects the
+    correct AgentBundle based on the record's tenant_config field, runs the
     message through the pipeline, then writes the structured result back.
     Any unhandled exception marks the record as 'requiere_humano' so it
     is never left stuck in 'procesando'.
 
     Args:
         record: Record dict with at least 'id', 'contenido', and 'conversation_id' keys.
-        bundle: Pre-built AgentBundle (kernel + 5 agents), shared across workers.
+        default_bundle: Fallback AgentBundle when no tenant_config is specified.
         client: Connected PocketBaseClient instance.
     """
     record_id: str = record["id"]
     mensaje: str = record.get("contenido", "")
     conversation_id: str = record.get("conversation_id", "")
+    tenant_config: str = record.get("tenant_config", "")
+
+    # Select the correct AgentBundle for this record's tenant
+    if tenant_config:
+        bundle = AgentBundle.get_or_create(config_path=tenant_config)
+    else:
+        bundle = default_bundle
 
     # Acquire the processing lock — skip if already claimed by another worker
     locked = await client.lock_message(record_id)
@@ -304,7 +314,7 @@ async def process_record(
 
 async def polling_loop(
     client: PocketBaseClient,
-    bundle: AgentBundle,
+    default_bundle: AgentBundle,
     *,
     poll_interval: float,
     max_concurrent: int,
@@ -316,7 +326,7 @@ async def polling_loop(
 
     Args:
         client: Connected PocketBaseClient instance.
-        bundle: Pre-built AgentBundle shared across all workers.
+        default_bundle: Fallback AgentBundle used when records have no tenant_config.
         poll_interval: Seconds to wait between poll cycles.
         max_concurrent: Maximum records processed concurrently per cycle.
     """
@@ -331,7 +341,7 @@ async def polling_loop(
 
             if records:
                 print(f"[INFO] Found {len(records)} pending record(s). Dispatching.")
-                tasks = [process_record(record, bundle, client) for record in records]
+                tasks = [process_record(record, default_bundle, client) for record in records]
                 await asyncio.gather(*tasks, return_exceptions=True)
             else:
                 print(f"[INFO] Queue empty. Next poll in {poll_interval}s.")
@@ -354,10 +364,12 @@ async def main() -> None:
     pb_url: str = os.getenv("POCKETBASE_URL", "http://127.0.0.1:8090")
     poll_interval: float = float(os.getenv("POLL_INTERVAL_SECONDS", "2"))
     max_concurrent: int = int(os.getenv("MAX_CONCURRENT_WORKERS", "3"))
+    default_config: str = os.getenv("TENANT_CONFIG_PATH", "config/ejemploinfo.json")
 
     print("=" * 70)
-    print("  Hermes OS — Autonomous Backend (single-tenant)")
+    print("  Hermes OS — Autonomous Backend (multi-tenant)")
     print(f"  PocketBase : {pb_url}")
+    print(f"  Default config : {default_config}")
     print(f"  Poll interval : {poll_interval}s  |  Max concurrent : {max_concurrent}")
     print("=" * 70)
 
@@ -365,15 +377,15 @@ async def main() -> None:
     client = PocketBaseClient(pb_url)
     await client.connect()
 
-    # Build kernel and all five agents once — reused for every message
-    print("[INFO] Building kernel and agents...")
-    bundle = AgentBundle.from_env()
-    print("[INFO] Agents ready. Starting polling loop.")
+    # Build the default bundle — used when records don't specify a tenant_config
+    print("[INFO] Building default kernel and agents...")
+    default_bundle = AgentBundle.from_env()
+    print("[INFO] Default agents ready. Starting polling loop.")
 
     try:
         await polling_loop(
             client,
-            bundle,
+            default_bundle,
             poll_interval=poll_interval,
             max_concurrent=max_concurrent,
         )

@@ -11,11 +11,12 @@ import QuickActions from './QuickActions.jsx';
  * ResponseDraft and QuickActions never overflow below the screen.
  *
  * Props:
- *   ticket    — the currently selected mensajes_entrantes record (or null)
- *   draft     — current draft text (owned by HermesDashboard)
- *   setDraft  — setter for draft text
+ *   ticket       — the currently selected mensajes_entrantes record (or null)
+ *   draft        — current draft text (owned by HermesDashboard)
+ *   setDraft     — setter for draft text
+ *   tenantConfig — parsed JSON content of the ticket's tenant config (or null)
  */
-const TicketDetail = ({ ticket, draft, setDraft }) => {
+const TicketDetail = ({ ticket, draft, setDraft, tenantConfig }) => {
   // When the selected ticket changes, pre-populate the draft with any
   // previously saved nota_humano value (persisted by Guardar Borrador).
   useEffect(() => {
@@ -52,7 +53,7 @@ const TicketDetail = ({ ticket, draft, setDraft }) => {
 
       {/* Right 1/3 — Quick Actions */}
       <div className="col-span-1 min-h-0 overflow-hidden">
-        <QuickActions ticket={ticket} draft={draft} />
+        <QuickActions ticket={ticket} draft={draft} tenantConfig={tenantConfig} />
       </div>
     </div>
   );

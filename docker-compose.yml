@@ -28,8 +28,11 @@ services:
       PORT: 3001
       CORS_ORIGIN: "http://localhost:3000"
       POCKETBASE_URL: http://pocketbase:8090
+      CONFIG_DIR: /app/config
     ports:
       - "3001:3001"
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       pocketbase:
         condition: service_healthy

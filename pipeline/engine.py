@@ -1,4 +1,4 @@
-"""Hermes OS — reusable pipeline engine (single-tenant).
+"""Hermes OS — reusable pipeline engine (multi-tenant).
 
 Provides build_kernel(), extract_json(), invoke_agent(), AgentBundle, and the
 core process_message() orchestration loop.
@@ -43,10 +43,15 @@ from plugins.action_tools import ActionTools
 # ---------------------------------------------------------------------------
 
 
-def build_kernel() -> Kernel:
+def build_kernel(config_path: Optional[str] = None) -> Kernel:
     """Build and return a Kernel with Azure OpenAI and all plugins registered.
 
     Loads environment variables from .env automatically.
+
+    Args:
+        config_path: Path to the tenant JSON config file. If None, falls
+            back to the TENANT_CONFIG_PATH environment variable, then to
+            'config/ejemploinfo.json'.
 
     Returns:
         A fully configured Kernel instance ready for agent creation.
@@ -64,10 +69,11 @@ def build_kernel() -> Kernel:
         )
     )
 
-    config_path = os.getenv("TENANT_CONFIG_PATH", "config/ejemploinfo.json")
-    kernel.add_plugin(TenantTools(config_path=config_path), plugin_name="tenant")
-    kernel.add_plugin(PolicyTools(config_path=config_path), plugin_name="policy")
-    kernel.add_plugin(ActionTools(config_path=config_path), plugin_name="action")
+    resolved_path = config_path or os.getenv("TENANT_CONFIG_PATH", "config/ejemploinfo.json")
+    print(f"[INFO] Building kernel with config: {resolved_path}")
+    kernel.add_plugin(TenantTools(config_path=resolved_path), plugin_name="tenant")
+    kernel.add_plugin(PolicyTools(config_path=resolved_path), plugin_name="policy")
+    kernel.add_plugin(ActionTools(config_path=resolved_path), plugin_name="action")
 
     return kernel
 
@@ -124,13 +130,15 @@ async def invoke_agent(agent: Any, history: ChatHistory) -> str:
 
 
 class AgentBundle:
-    """Holds all five agents and the shared Kernel for a single deployment.
+    """Holds all six agents and the shared Kernel for a single tenant config.
 
-    Create one instance at process startup and reuse it for every
-    process_message() call to avoid redundant kernel/agent construction.
+    Create one instance per tenant config at process startup and reuse it
+    for every process_message() call to avoid redundant kernel/agent
+    construction.
 
     Attributes:
         kernel: The shared Semantic Kernel instance.
+        config_path: The tenant config file path this bundle was built for.
         receiver: Receiver agent.
         orchestrator: Orchestrator agent.
         supervisor: ActionSupervisor agent.
@@ -139,13 +147,18 @@ class AgentBundle:
         summarizer: Summarizer agent.
     """
 
-    def __init__(self, kernel: Kernel) -> None:
+    # Class-level cache: config_path -> AgentBundle
+    _cache: Dict[str, "AgentBundle"] = {}
+
+    def __init__(self, kernel: Kernel, config_path: str = "") -> None:
         """Initialise all agents from a pre-built Kernel.
 
         Args:
             kernel: A Kernel already configured with Azure OpenAI and plugins.
+            config_path: The tenant config file path used to build this kernel.
         """
         self.kernel = kernel
+        self.config_path = config_path
         self.receiver = create_receiver_agent(kernel)
         self.orchestrator = create_orchestrator_agent(kernel)
         self.supervisor = create_action_supervisor_agent(kernel)
@@ -154,13 +167,37 @@ class AgentBundle:
         self.summarizer = create_summarizer_agent(kernel)
 
     @classmethod
-    def from_env(cls) -> "AgentBundle":
+    def from_env(cls, config_path: Optional[str] = None) -> "AgentBundle":
         """Build kernel from environment then create the bundle.
+
+        Args:
+            config_path: Optional tenant config file path. If None, uses
+                the TENANT_CONFIG_PATH environment variable.
 
         Returns:
             A fully initialised AgentBundle.
         """
-        return cls(build_kernel())
+        resolved = config_path or os.getenv("TENANT_CONFIG_PATH", "config/ejemploinfo.json")
+        return cls(build_kernel(config_path=resolved), config_path=resolved)
+
+    @classmethod
+    def get_or_create(cls, config_path: Optional[str] = None) -> "AgentBundle":
+        """Return a cached AgentBundle for the given config, or create one.
+
+        This avoids rebuilding the kernel and agents for every message when
+        multiple messages use the same tenant config.
+
+        Args:
+            config_path: Tenant config file path. If None, uses the default.
+
+        Returns:
+            A cached or freshly built AgentBundle.
+        """
+        resolved = config_path or os.getenv("TENANT_CONFIG_PATH", "config/ejemploinfo.json")
+        if resolved not in cls._cache:
+            print(f"[INFO] Creating new AgentBundle for config: {resolved}")
+            cls._cache[resolved] = cls.from_env(config_path=resolved)
+        return cls._cache[resolved]
 
 
 # ---------------------------------------------------------------------------
