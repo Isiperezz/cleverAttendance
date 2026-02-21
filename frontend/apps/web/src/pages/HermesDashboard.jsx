@@ -74,8 +74,8 @@ const HermesDashboard = () => {
       if (e.action === 'create' && record.estado === 'requiere_humano') {
         setTickets((prev) => [record, ...prev]);
         toast({
-          title: 'Nuevo ticket',
-          description: 'Se ha recibido un nuevo ticket que requiere atención humana.',
+          title: 'New Ticket',
+          description: 'A new ticket requiring human attention has been received.',
         });
       } else if (e.action === 'update') {
         if (record.estado === 'requiere_humano') {
@@ -115,7 +115,7 @@ const HermesDashboard = () => {
       console.error('Error fetching tickets:', error);
       toast({
         title: 'Error',
-        description: 'No se pudieron cargar los tickets.',
+        description: 'Could not load tickets.',
         variant: 'destructive',
       });
     } finally {

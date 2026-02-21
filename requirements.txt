@@ -1,3 +1,4 @@
 semantic-kernel[azure]
 pocketbase
 python-dotenv
+requests

@@ -6,7 +6,7 @@ const TicketQueue = ({ tickets, selectedTicketId, onSelectTicket, isLoading }) =
   if (isLoading) {
     return (
       <div className="bg-[#252526] rounded-xl p-4 h-full flex flex-col">
-        <h2 className="text-lg font-semibold text-white mb-4 px-2">Cola de Tickets</h2>
+        <h2 className="text-lg font-semibold text-white mb-4 px-2">Ticket Queue</h2>
         <div className="flex-1 flex items-center justify-center">
           <div className="w-6 h-6 border-2 border-[#00A4EF] border-t-transparent rounded-full animate-spin"></div>
         </div>
@@ -17,7 +17,7 @@ const TicketQueue = ({ tickets, selectedTicketId, onSelectTicket, isLoading }) =
   return (
     <div className="bg-[#252526] rounded-xl p-4 h-full flex flex-col max-h-[calc(100vh-120px)]">
       <div className="flex items-center justify-between mb-4 px-2">
-        <h2 className="text-lg font-semibold text-white">Cola de Tickets</h2>
+        <h2 className="text-lg font-semibold text-white">Ticket Queue</h2>
         <span className="bg-[#3E3E42] text-white text-xs px-2 py-1 rounded-full font-medium">
           {tickets.length}
         </span>
@@ -26,7 +26,7 @@ const TicketQueue = ({ tickets, selectedTicketId, onSelectTicket, isLoading }) =
       <div className="flex-1 overflow-y-auto pr-2 space-y-2 custom-scrollbar">
         {tickets.length === 0 ? (
           <div className="text-center text-[#AAAAAA] py-8 text-sm">
-            No hay tickets pendientes.
+            No pending tickets.
           </div>
         ) : (
           tickets.map((ticket) => {
@@ -49,7 +49,7 @@ const TicketQueue = ({ tickets, selectedTicketId, onSelectTicket, isLoading }) =
                   <div className={`w-2.5 h-2.5 rounded-full ${isUrgent ? 'bg-[#F25022]' : 'bg-[#FFB900]'}`} />
                 </div>
                 <p className="text-sm text-white line-clamp-2 leading-relaxed">
-                  {ticket.contenido || 'Sin contenido'}
+                  {ticket.contenido || 'No content'}
                 </p>
                 <div className="flex items-center gap-2 mt-3 text-xs text-[#AAAAAA]">
                   <Clock size={12} />

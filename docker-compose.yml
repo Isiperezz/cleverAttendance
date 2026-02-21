@@ -1,6 +1,6 @@
 services:
 
-  # ── PocketBase (base de datos) ──────────────────────────────────────────────
+  # -- PocketBase (database) -------------------------------------------------
   pocketbase:
     build:
       context: ./frontend/apps/pocketbase
@@ -18,7 +18,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # ── API Node.js (Express) ───────────────────────────────────────────────────
+  # -- Node.js API (Express) -------------------------------------------------
   api:
     build:
       context: ./frontend/apps/api
@@ -37,7 +37,7 @@ services:
       pocketbase:
         condition: service_healthy
 
-  # ── Frontend React/Vite (nginx) ─────────────────────────────────────────────
+  # -- React/Vite Frontend (nginx) -------------------------------------------
   web:
     build:
       context: ./frontend
@@ -51,7 +51,7 @@ services:
       - api
       - pocketbase
 
-  # ── Backend Python (Hermes OS) ──────────────────────────────────────────────
+  # -- Python Backend (Hermes OS multi-agent pipeline) -----------------------
   backend:
     build:
       context: .

@@ -96,8 +96,8 @@ function recordToMessage(record) {
     const aiText =
       extractMessage(record.respuesta_contenido) ||
       (record.estado === 'requiere_humano'
-        ? 'Un agente humano atendera tu caso pronto.'
-        : 'Solicitud procesada.');
+        ? 'A human agent will attend to your case shortly.'
+        : 'Request processed.');
     return {
       id: `resp-${record.id}`,
       role: 'assistant',
@@ -168,24 +168,24 @@ const MessageBubble = ({ role, text, estado, isLoading }) => {
         }`}
       >
         {isAgent && !isLoading && (
-          <p className="text-xs text-[#7B68EE] font-medium mb-1">Agente humano</p>
+          <p className="text-xs text-[#7B68EE] font-medium mb-1">Human Agent</p>
         )}
         {isResolution && !isLoading && (
-          <p className="text-xs text-[#00C853] font-medium mb-1">Resolucion del caso</p>
+          <p className="text-xs text-[#00C853] font-medium mb-1">Case Resolution</p>
         )}
         {isLoading ? (
           <div className="flex items-center gap-2 py-1">
             <span className="w-2 h-2 bg-current rounded-full animate-pulse-dot" />
             <span className="w-2 h-2 bg-current rounded-full animate-pulse-dot" style={{ animationDelay: '0.2s' }} />
             <span className="w-2 h-2 bg-current rounded-full animate-pulse-dot" style={{ animationDelay: '0.4s' }} />
-            <span className="ml-1 text-[#AAAAAA] text-xs">Procesando...</span>
+            <span className="ml-1 text-[#AAAAAA] text-xs">Processing...</span>
           </div>
         ) : (
           <span className="whitespace-pre-wrap">{text}</span>
         )}
         {isEscalated && !isLoading && (
           <p className="mt-2 text-xs text-[#FFD700]/70 border-t border-[#FFD700]/20 pt-2">
-            Un agente humano atendera este caso pronto.
+            A human agent will attend to this case shortly.
           </p>
         )}
       </div>
@@ -311,8 +311,8 @@ const SmartCommandHub = () => {
               const aiText =
                 extractMessage(record.respuesta_contenido) ||
                 (record.estado === 'requiere_humano'
-                  ? 'Un agente humano atendera tu caso pronto.'
-                  : 'Solicitud procesada.');
+                  ? 'A human agent will attend to your case shortly.'
+                  : 'Request processed.');
               restored.push({
                 id: `resp-${record.id}`,
                 role: 'assistant',
@@ -342,8 +342,8 @@ const SmartCommandHub = () => {
                       const aiText =
                         extractMessage(updated.respuesta_contenido) ||
                         (updated.estado === 'requiere_humano'
-                          ? 'Un agente humano atendera tu caso pronto.'
-                          : 'Solicitud procesada.');
+                          ? 'A human agent will attend to your case shortly.'
+                          : 'Request processed.');
                       setMessages((prev) =>
                         prev.map((m) =>
                           m.id === loadingId
@@ -358,8 +358,8 @@ const SmartCommandHub = () => {
                       }
                       if (updated.estado === 'requiere_humano') {
                         toast({
-                          title: 'Caso escalado',
-                          description: 'Un agente humano revisara tu solicitud.',
+                          title: 'Case Escalated',
+                          description: 'A human agent will review your request.',
                         });
                       }
                     }
@@ -526,8 +526,8 @@ const SmartCommandHub = () => {
             const aiText =
               extractMessage(updated.respuesta_contenido) ||
               (updated.estado === 'requiere_humano'
-                ? 'Un agente humano atendera tu caso pronto.'
-                : 'Solicitud procesada.');
+                ? 'A human agent will attend to your case shortly.'
+                : 'Request processed.');
 
             // Replace the loading bubble with the real response
             setMessages((prev) =>
@@ -547,8 +547,8 @@ const SmartCommandHub = () => {
 
             if (updated.estado === 'requiere_humano') {
               toast({
-                title: 'Caso escalado',
-                description: 'Un agente humano revisara tu solicitud.',
+                title: 'Case Escalated',
+                description: 'A human agent will review your request.',
               });
             }
           }
@@ -564,7 +564,7 @@ const SmartCommandHub = () => {
       setMessages((prev) => prev.filter((m) => m.id !== loadingMsgId));
       toast({
         title: 'Error',
-        description: 'No se pudo enviar el mensaje. Por favor, intenta de nuevo.',
+        description: 'Could not send the message. Please try again.',
         variant: 'destructive',
       });
     }
@@ -573,7 +573,7 @@ const SmartCommandHub = () => {
   const handleCancelLast = () => {
     setMessages((prev) => prev.filter((m) => !m.isLoading));
     setIsProcessing(false);
-    toast({ title: 'Cancelado', description: 'La solicitud ha sido cancelada.' });
+    toast({ title: 'Cancelled', description: 'The request has been cancelled.' });
   };
 
   // -----------------------------------------------------------------------
@@ -586,7 +586,7 @@ const SmartCommandHub = () => {
     setTenantDropdownOpen(false);
     const cfg = availableConfigs.find((c) => c.path === configPath);
     toast({
-      title: 'Empresa seleccionada',
+      title: 'Company Selected',
       description: cfg ? cfg.empresa : configPath,
     });
   };
@@ -663,7 +663,7 @@ const SmartCommandHub = () => {
       }
     })();
 
-    toast({ title: 'Chat reiniciado', description: 'Puedes iniciar una nueva conversacion.' });
+    toast({ title: 'Chat Reset', description: 'You can start a new conversation.' });
   };
 
   // -----------------------------------------------------------------------
@@ -674,7 +674,7 @@ const SmartCommandHub = () => {
       {/* Header */}
       <header className="flex-shrink-0 w-full px-6 py-4 flex justify-between items-center border-b border-border-subtle bg-primary-bg/95 backdrop-blur-sm z-50">
         <h1 className="text-lg font-semibold text-white tracking-tight">
-          Asistencia al Cliente
+          Customer Support
         </h1>
 
         <div className="flex items-center gap-4">
@@ -688,7 +688,7 @@ const SmartCommandHub = () => {
                   ? 'bg-[#1E1E1E] border-[#3E3E42] text-[#666] cursor-not-allowed'
                   : 'bg-secondary-bg hover:bg-[#3E3E42] border-border-subtle text-white cursor-pointer'
               }`}
-              title={isTenantLocked ? 'No puedes cambiar de empresa durante una conversacion activa' : 'Seleccionar empresa'}
+              title={isTenantLocked ? 'Cannot switch company during an active conversation' : 'Select Company'}
             >
               {isTenantLocked ? (
                 <Lock size={14} className="text-[#666]" />
@@ -702,7 +702,7 @@ const SmartCommandHub = () => {
             {tenantDropdownOpen && !isTenantLocked && (
               <div className="absolute right-0 top-full mt-2 w-64 bg-[#252526] border border-[#3E3E42] rounded-xl shadow-xl overflow-hidden z-50">
                 <div className="px-3 py-2 border-b border-[#3E3E42]">
-                  <p className="text-xs text-[#AAAAAA] font-medium">Seleccionar empresa</p>
+                  <p className="text-xs text-[#AAAAAA] font-medium">Select Company</p>
                 </div>
                 {availableConfigs.map((cfg) => (
                   <button
@@ -719,7 +719,7 @@ const SmartCommandHub = () => {
                   </button>
                 ))}
                 {availableConfigs.length === 0 && (
-                  <p className="px-4 py-3 text-sm text-[#AAAAAA]">Cargando...</p>
+                  <p className="px-4 py-3 text-sm text-[#AAAAAA]">Loading...</p>
                 )}
               </div>
             )}
@@ -745,7 +745,7 @@ const SmartCommandHub = () => {
           <div className="flex flex-col items-center justify-center h-full min-h-[50vh] text-center animate-fade-in-up">
             <MessageCircle size={48} className="text-[#00A4EF] mb-4 opacity-60" />
             <p className="text-[#AAAAAA] text-base">
-              ¿En qué puedo ayudarte hoy?
+              How can I help you today?
             </p>
           </div>
         ) : null}
@@ -765,14 +765,14 @@ const SmartCommandHub = () => {
           <div className="flex flex-col items-center py-6 animate-fade-in-up">
             <div className="bg-[#1E1E1E] border border-[#00C853]/30 rounded-2xl px-6 py-4 text-center max-w-md">
               <ShieldCheck size={28} className="text-[#00C853] mx-auto mb-2" />
-              <p className="text-white font-medium text-sm mb-1">Conversacion finalizada</p>
-              <p className="text-[#AAAAAA] text-xs mb-4">Tu caso ha sido resuelto. Gracias por contactarnos.</p>
+              <p className="text-white font-medium text-sm mb-1">Conversation Ended</p>
+              <p className="text-[#AAAAAA] text-xs mb-4">Your case has been resolved. Thank you for contacting us.</p>
               <button
                 onClick={handleResetChat}
                 className="flex items-center gap-2 mx-auto px-4 py-2 rounded-lg bg-[#00A4EF] hover:bg-[#008AC9] text-white text-sm font-medium transition-colors"
               >
                 <RotateCcw size={14} />
-                Nueva conversacion
+                New Conversation
               </button>
             </div>
           </div>
@@ -791,7 +791,7 @@ const SmartCommandHub = () => {
                 className="flex items-center gap-2 mx-auto px-4 py-2 rounded-lg bg-[#3E3E42] hover:bg-[#4E4E52] text-white text-sm font-medium transition-colors"
               >
                 <RotateCcw size={14} />
-                Iniciar nueva conversacion
+                Start New Conversation
               </button>
             </div>
           ) : (
@@ -804,7 +804,7 @@ const SmartCommandHub = () => {
                     className="flex items-center gap-1 text-[#AAAAAA] hover:text-white transition-colors text-xs"
                   >
                     <X size={12} />
-                    Cancelar
+                    Cancel
                   </button>
                 </div>
               )}

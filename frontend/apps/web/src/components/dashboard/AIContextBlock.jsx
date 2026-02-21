@@ -12,24 +12,24 @@ import {
 } from 'lucide-react';
 
 /**
- * Translates escalation_reason codes to human-readable Spanish labels.
+ * Translates escalation_reason codes to human-readable English labels.
  * Scalable — unknown codes fall through to a formatted version of the raw string.
  */
 const ESCALATION_LABELS = {
-  human_handoff: 'Derivado a humano',
-  angry_user: 'Usuario enfadado',
-  policy_requires_human: 'Política requiere humano',
-  action_failed: 'Fallo en la acción',
-  unknown_intent: 'Intención no identificada',
-  needs_confirmation_or_2fa: 'Requiere confirmación / 2FA',
-  routing_indeterminate: 'Enrutamiento indeterminado',
-  max_iterations_exceeded: 'Máximo de intentos alcanzado',
-  pipeline_error: 'Error del sistema',
-  safety_concern: 'Contenido de seguridad',
+  human_handoff: 'Handed off to human',
+  angry_user: 'Angry user',
+  policy_requires_human: 'Policy requires human',
+  action_failed: 'Action failed',
+  unknown_intent: 'Intent not identified',
+  needs_confirmation_or_2fa: 'Requires confirmation / 2FA',
+  routing_indeterminate: 'Routing indeterminate',
+  max_iterations_exceeded: 'Max iterations reached',
+  pipeline_error: 'System error',
+  safety_concern: 'Safety concern',
 };
 
 /**
- * Returns a human-readable Spanish label for an escalation_reason string.
+ * Returns a human-readable English label for an escalation_reason string.
  */
 const translateEscalation = (reason) => {
   if (!reason) return null;
@@ -111,7 +111,7 @@ const AIContextBlock = ({ ticket }) => {
       {/* Header */}
       <div className="flex items-center gap-3 mb-4 pb-3 border-b border-[#3E3E42] flex-shrink-0">
         <BrainCircuit size={20} className="text-[#00A4EF]" />
-        <h3 className="text-base font-semibold text-white">Contexto IA</h3>
+        <h3 className="text-base font-semibold text-white">AI Context</h3>
         {escalationReason && (
           <span
             className={`ml-auto text-xs px-2 py-0.5 rounded-full font-medium ${escalationColor(escalationReason)}`}
@@ -128,19 +128,19 @@ const AIContextBlock = ({ ticket }) => {
             <div className="flex items-center gap-2 mb-1.5">
               <BrainCircuit size={13} className="text-[#00A4EF]" />
               <span className="text-xs text-[#00A4EF] font-semibold uppercase tracking-wide">
-                Resumen del caso
+                Case Summary
               </span>
             </div>
             <p className="text-sm text-white leading-relaxed">{resumen}</p>
           </div>
         )}
 
-        {/* Último mensaje del usuario */}
+        {/* Last User Message */}
         {userMessage && (
           <div className="bg-[#1E1E1E] rounded-lg p-3">
             <div className="flex items-center gap-2 mb-1.5">
               <MessageSquare size={13} className="text-[#AAAAAA]" />
-              <span className="text-xs text-[#AAAAAA] font-medium">Último mensaje del usuario</span>
+              <span className="text-xs text-[#AAAAAA] font-medium">Last User Message</span>
             </div>
             <p className="text-sm text-white leading-relaxed">{userMessage}</p>
           </div>
@@ -150,13 +150,13 @@ const AIContextBlock = ({ ticket }) => {
         {hasSummary && (
           <div className="bg-[#1E1E1E] rounded-lg p-3 space-y-3">
             {/* Intención */}
-            <Field icon={Target} label="Intención detectada">
+            <Field icon={Target} label="Detected Intent">
               {intencion}
             </Field>
 
             {/* Parámetros recogidos */}
             {Object.keys(params).length > 0 && (
-              <Field icon={Package} label="Parámetros recogidos">
+              <Field icon={Package} label="Collected Parameters">
                 <div className="flex flex-wrap gap-2 mt-1">
                   {Object.entries(params).map(([key, val]) => (
                     <span
@@ -172,13 +172,13 @@ const AIContextBlock = ({ ticket }) => {
             )}
 
             {/* Estado emocional */}
-            <Field icon={Heart} label="Estado emocional del usuario">
+            <Field icon={Heart} label="User Emotional State">
               {emocion}
             </Field>
 
             {/* Motivo de escalado */}
             {motivoEscalado && (
-              <Field icon={AlertTriangle} label="Motivo de escalado">
+              <Field icon={AlertTriangle} label="Escalation Reason">
                 {motivoEscalado}
               </Field>
             )}
@@ -191,7 +191,7 @@ const AIContextBlock = ({ ticket }) => {
             <div className="flex items-center gap-2 mb-2">
               <ListChecks size={13} className="text-[#7FBA00]" />
               <span className="text-xs text-[#7FBA00] font-semibold uppercase tracking-wide">
-                Acciones realizadas
+Actions Taken
               </span>
             </div>
             <ul className="space-y-1.5">
@@ -210,7 +210,7 @@ const AIContextBlock = ({ ticket }) => {
           <div className="bg-[#1E1E1E] rounded-lg p-3">
             <div className="flex items-center gap-2 mb-2">
               <Info size={13} className="text-[#AAAAAA]" />
-              <span className="text-xs text-[#AAAAAA] font-medium">Datos adicionales</span>
+              <span className="text-xs text-[#AAAAAA] font-medium">Additional Data</span>
             </div>
             <div className="space-y-1.5">
               {Object.entries(datosRelevantes).map(([key, val]) => (
@@ -244,7 +244,7 @@ const AIContextBlock = ({ ticket }) => {
         {/* Absolutely no context available */}
         {!hasSummary && (!legacyBullets || legacyBullets.length === 0) && !userMessage && (
           <p className="text-sm text-[#AAAAAA] italic">
-            Sin contexto adicional de la IA.
+            No additional AI context available.
           </p>
         )}
       </div>

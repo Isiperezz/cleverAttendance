@@ -30,8 +30,8 @@ const TicketDetail = ({ ticket, draft, setDraft, tenantConfig }) => {
           <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#3E3E42] flex items-center justify-center">
             <span className="text-2xl">👈</span>
           </div>
-          <p className="text-lg font-medium text-white mb-2">Ningún ticket seleccionado</p>
-          <p className="text-sm">Selecciona un ticket de la cola para ver los detalles</p>
+          <p className="text-lg font-medium text-white mb-2">No Ticket Selected</p>
+          <p className="text-sm">Select a ticket from the queue to view details</p>
         </div>
       </div>
     );

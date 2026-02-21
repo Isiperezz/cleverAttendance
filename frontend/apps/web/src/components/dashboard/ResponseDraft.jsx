@@ -37,15 +37,15 @@ const ResponseDraft = ({ draft, setDraft, ticket }) => {
       );
 
       toast({
-        title: 'Mensaje enviado',
-        description: 'El mensaje ha sido enviado al chat del usuario.',
+        title: 'Message Sent',
+        description: 'The message has been sent to the user chat.',
       });
       setDraft('');
     } catch (err) {
       console.error('Error sending agent message:', err);
       toast({
         title: 'Error',
-        description: `No se pudo enviar el mensaje: ${err?.message || 'error desconocido'}`,
+        description: `Could not send message: ${err?.message || 'unknown error'}`,
         variant: 'destructive',
       });
     } finally {
@@ -64,14 +64,14 @@ const ResponseDraft = ({ draft, setDraft, ticket }) => {
     <div className="bg-[#252526] rounded-xl p-5 flex flex-col h-full overflow-hidden">
       <div className="flex items-center gap-3 mb-3 flex-shrink-0">
         <MessageSquare size={20} className="text-white" />
-        <h3 className="text-base font-semibold text-white">Borrador de Respuesta</h3>
+        <h3 className="text-base font-semibold text-white">Response Draft</h3>
       </div>
       
       <textarea
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Escribe tu respuesta aquí..."
+        placeholder="Write your response here..."
         className="flex-1 w-full bg-[#181818] text-white text-sm p-4 rounded-lg border-b-2 border-transparent focus:border-[#00A4EF] focus:outline-none resize-none transition-colors placeholder-[#AAAAAA] min-h-0"
       />
 
@@ -85,9 +85,9 @@ const ResponseDraft = ({ draft, setDraft, ticket }) => {
         ) : (
           <Send size={16} />
         )}
-        Enviar al usuario
+        Send to User
       </button>
-      <span className="text-xs text-[#AAAAAA] mt-1 text-center flex-shrink-0">Ctrl+Enter para enviar</span>
+      <span className="text-xs text-[#AAAAAA] mt-1 text-center flex-shrink-0">Ctrl+Enter to send</span>
     </div>
   );
 };

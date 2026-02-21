@@ -12,8 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir requests
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy source code
 COPY agents/ ./agents/
@@ -22,6 +21,5 @@ COPY database/ ./database/
 COPY pipeline/ ./pipeline/
 COPY plugins/ ./plugins/
 COPY main.py .
-COPY prueba_recepcionista.py .
 
 CMD ["python", "main.py"]

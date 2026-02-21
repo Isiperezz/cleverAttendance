@@ -27,7 +27,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       console.error(`QuickAction ${actionKey} failed:`, err);
       toast({
         title: 'Error',
-        description: `No se pudo ejecutar la accion: ${err?.message || actionKey}`,
+        description: `Could not execute action: ${err?.message || actionKey}`,
         variant: 'destructive',
       });
     } finally {
@@ -42,8 +42,8 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
     run('approve', async () => {
       if (!draft.trim()) {
         toast({
-          title: 'Borrador vacio',
-          description: 'Escribe una respuesta en el borrador antes de aprobar.',
+          title: 'Empty Draft',
+          description: 'Write a response in the draft before approving.',
           variant: 'destructive',
         });
         return;
@@ -70,8 +70,8 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       await pb.collection('mensajes_entrantes').delete(ticket.id);
 
       toast({
-        title: 'Ticket aprobado',
-        description: 'La respuesta final ha sido enviada al usuario y el ticket eliminado.',
+        title: 'Ticket Approved',
+        description: 'The final response has been sent to the user and the ticket removed.',
       });
     });
 
@@ -85,8 +85,8 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
         respuesta_contenido: null,
       });
       toast({
-        title: 'Reenviado a la IA',
-        description: 'El ticket ha sido devuelto a la cola de procesamiento.',
+        title: 'Returned to AI',
+        description: 'The ticket has been returned to the processing queue.',
       });
     });
 
@@ -98,7 +98,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       const rejectionPayload = JSON.stringify({
         mensaje:
           draft.trim() ||
-          'Lo sentimos, no hemos podido procesar tu solicitud en este momento. Por favor, contactanos directamente.',
+          'We are sorry, we could not process your request at this time. Please contact us directly.',
       });
 
       await pb.collection('mensajes_entrantes').update(ticket.id, {
@@ -108,8 +108,8 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       });
 
       toast({
-        title: 'Ticket rechazado',
-        description: 'El usuario ha sido notificado.',
+        title: 'Ticket Rejected',
+        description: 'The user has been notified.',
       });
     });
 
@@ -122,8 +122,8 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
         nota_humano: draft.trim(),
       });
       toast({
-        title: 'Borrador guardado',
-        description: 'El borrador ha sido guardado correctamente.',
+        title: 'Draft Saved',
+        description: 'The draft has been saved successfully.',
       });
     });
 
@@ -140,15 +140,15 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       );
       if (missing.length > 0) {
         toast({
-          title: 'Parametros faltantes',
-          description: `Faltan: ${missing.join(', ')}`,
+          title: 'Missing Parameters',
+          description: `Missing: ${missing.join(', ')}`,
           variant: 'destructive',
         });
         return;
       }
 
       // Build the action execution message for the conversation
-      const actionMessage = `Accion ejecutada manualmente por agente humano: ${actionName}\nParametros: ${JSON.stringify(params, null, 2)}\nResultado: Accion completada exitosamente (modo simulacion).`;
+      const actionMessage = `Action manually executed by human agent: ${actionName}\nParameters: ${JSON.stringify(params, null, 2)}\nResult: Action completed successfully (simulation mode).`;
 
       // Create a resolution record in the user's conversation
       await pb.collection('mensajes_entrantes').create(
@@ -159,7 +159,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
           role: 'agent',
           tipo_respuesta: 'texto',
           respuesta_contenido: JSON.stringify({
-            mensaje: `Tu solicitud de "${formatActionName(actionName)}" ha sido procesada por nuestro equipo. ${draft.trim() ? draft.trim() : 'Gracias por tu paciencia.'}`,
+            mensaje: `Your request for "${formatActionName(actionName)}" has been processed by our team. ${draft.trim() ? draft.trim() : 'Thank you for your patience.'}`,
             action_executed: true,
             action_name: actionName,
             action_params: params,
@@ -172,7 +172,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       // Mark original ticket as resolved and remove from queue
       await pb.collection('mensajes_entrantes').update(ticket.id, {
         estado: 'resuelto',
-        nota_humano: `Accion ejecutada: ${actionName} con params: ${JSON.stringify(params)}`,
+        nota_humano: `Action executed: ${actionName} with params: ${JSON.stringify(params)}`,
       });
 
       await pb.collection('mensajes_entrantes').delete(ticket.id);
@@ -182,8 +182,8 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
       setActionParams((prev) => ({ ...prev, [actionName]: {} }));
 
       toast({
-        title: 'Accion ejecutada',
-        description: `"${formatActionName(actionName)}" completada y ticket resuelto.`,
+        title: 'Action Executed',
+        description: `"${formatActionName(actionName)}" completed and ticket resolved.`,
       });
     });
 
@@ -215,9 +215,9 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
   const getApprovalLabel = (approval) => {
     switch (approval) {
       case 'auto': return 'Auto';
-      case 'confirm': return 'Confirmar';
+      case 'confirm': return 'Confirm';
       case '2fa': return '2FA';
-      case 'human': return 'Humano';
+      case 'human': return 'Human';
       default: return approval;
     }
   };
@@ -236,7 +236,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
 
   return (
     <div className="bg-[#252526] rounded-xl p-4 h-full flex flex-col overflow-hidden">
-      <h3 className="text-base font-semibold text-white mb-3 flex-shrink-0">Acciones Rapidas</h3>
+      <h3 className="text-base font-semibold text-white mb-3 flex-shrink-0">Quick Actions</h3>
 
       <div className="flex-1 overflow-y-auto min-h-0 space-y-2">
         {/* ── Admin Actions ───────────────────────────────────── */}
@@ -246,7 +246,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
           className={`${btn} bg-[#00A4EF] hover:bg-[#008AC9] text-white`}
         >
           <Icon actionKey="approve" icon={Check} />
-          Aprobar Resolucion
+Approve Resolution
         </button>
 
         <button
@@ -255,7 +255,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
           className={`${btn} bg-[#3E3E42] hover:bg-[#4E4E52] text-white`}
         >
           <Icon actionKey="returnAI" icon={RefreshCw} />
-          Devolver a la IA
+Return to AI
         </button>
 
         <button
@@ -264,7 +264,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
           className={`${btn} bg-[#F25022] hover:bg-[#D8461E] text-white`}
         >
           <Icon actionKey="reject" icon={X} />
-          Rechazar
+Reject
         </button>
 
         <button
@@ -273,7 +273,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
           className={`${btn} bg-transparent border border-[#00A4EF] text-[#00A4EF] hover:bg-[#00A4EF]/10`}
         >
           <Icon actionKey="draft" icon={Save} />
-          Guardar Borrador
+Save Draft
         </button>
 
         {/* ── Company Actions (dynamic from config) ───────────── */}
@@ -283,7 +283,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
             <div className="flex items-center gap-2 mb-2">
               <Zap size={14} className="text-[#FFB900]" />
               <h4 className="text-xs font-semibold text-[#AAAAAA] uppercase tracking-wider">
-                Acciones de {companyName || 'Empresa'}
+                Actions for {companyName || 'Company'}
               </h4>
             </div>
 
@@ -354,13 +354,13 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
                           </div>
                         ))
                       ) : (
-                        <p className="text-xs text-[#AAAAAA]">Sin parametros requeridos</p>
+                        <p className="text-xs text-[#AAAAAA]">No required parameters</p>
                       )}
 
                       {/* Constraints hint */}
                       {spec.constraints?.cannot_if_status_in?.length > 0 && (
                         <p className="text-[10px] text-[#F25022]/70 mt-1">
-                          No disponible si estado: {spec.constraints.cannot_if_status_in.join(', ')}
+                          Not available if status: {spec.constraints.cannot_if_status_in.join(', ')}
                         </p>
                       )}
 
@@ -376,7 +376,7 @@ const QuickActions = ({ ticket, draft, tenantConfig }) => {
                         }`}
                       >
                         <Icon actionKey={`company_${actionName}`} icon={Play} />
-                        Ejecutar {formatActionName(actionName)}
+                        Execute {formatActionName(actionName)}
                       </button>
                     </div>
                   )}
