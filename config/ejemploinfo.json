@@ -25,16 +25,69 @@
       "approval": "auto",
       "required_params": ["order_id"],
       "constraints": {
-        "cannot_if_status_in": ["shipped", "delivered"]
+        "cannot_if_status_in": ["shipped", "delivered"],
+        "status_param": "order_status"
       }
+    },
+    "track_order": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["order_id"],
+      "constraints": {}
+    },
+    "request_refund": {
+      "enabled": true,
+      "risk": "medium",
+      "approval": "auto",
+      "required_params": ["order_id", "refund_reason"],
+      "constraints": {
+        "cannot_if_status_in": ["pending", "processing"],
+        "status_param": "order_status"
+      }
+    },
+    "change_shipping_address": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["order_id", "new_address"],
+      "constraints": {
+        "cannot_if_status_in": ["shipped", "delivered"],
+        "status_param": "order_status"
+      }
+    },
+    "apply_discount_code": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["order_id", "discount_code"],
+      "constraints": {}
     }
   },
   "kb": [
     {
       "id": "cancel_policy",
       "title": "Política de cancelación",
-      "tags": ["cancelar", "pedido"],
-      "content": "Puedes cancelar pedidos en menos de 24h si no han sido enviados."
+      "tags": ["cancelar", "pedido", "anular"],
+      "content": "Puedes cancelar pedidos en menos de 24h si no han sido enviados. Los pedidos ya enviados no pueden cancelarse pero sí devolver el producto una vez recibido."
+    },
+    {
+      "id": "refund_policy",
+      "title": "Política de devoluciones y reembolsos",
+      "tags": ["devolver", "reembolso", "dinero", "retorno"],
+      "content": "Los reembolsos se procesan en un plazo de 5-10 días hábiles tras aprobar la devolución. El producto debe estar en su embalaje original y en buen estado. Tienes 30 días desde la recepción para solicitar la devolución."
+    },
+    {
+      "id": "shipping_info",
+      "title": "Información de envíos",
+      "tags": ["envío", "rastreo", "dirección", "entrega", "seguimiento"],
+      "content": "Los envíos nacionales tardan 2-5 días hábiles. Puedes cambiar la dirección de envío antes de que el pedido sea enviado. Una vez enviado, recibirás un número de seguimiento por email."
+    },
+    {
+      "id": "discount_codes",
+      "title": "Códigos de descuento",
+      "tags": ["descuento", "cupón", "código", "oferta", "promoción"],
+      "content": "Los códigos de descuento se aplican sobre el total del pedido antes de impuestos. Solo se puede usar un código por pedido. Los códigos tienen fecha de expiración indicada en la promoción."
     }
   ],
   "api": {
@@ -42,7 +95,11 @@
     "auth": { "type": "none" },
     "timeout_s": 10,
     "action_routes": {
-      "cancel_order": { "method": "POST", "path": "/orders/{order_id}/cancel" }
+      "cancel_order": { "method": "POST", "path": "/orders/{order_id}/cancel" },
+      "track_order": { "method": "GET", "path": "/orders/{order_id}/tracking" },
+      "request_refund": { "method": "POST", "path": "/orders/{order_id}/refund" },
+      "change_shipping_address": { "method": "PUT", "path": "/orders/{order_id}/address" },
+      "apply_discount_code": { "method": "POST", "path": "/orders/{order_id}/discount" }
     }
   }
 }

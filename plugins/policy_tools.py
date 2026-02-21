@@ -1,8 +1,8 @@
-"""Policy tools plugin for Hermes OS (single-tenant).
+"""Policy tools plugin for Hermes OS (multi-tenant).
 
 Validates whether a requested action is permitted under the company's
-configured policies. Reads directly from the root of ejemploinfo.json —
-no tenant routing required.
+configured policies. Reads from the tenant config file specified at
+construction time.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ class PolicyTools:
         """Initialise the plugin.
 
         Args:
-            config_path: Path to the single-tenant JSON config file.
+            config_path: Path to the tenant JSON config file.
         """
         self._config_path = config_path
         self._cache: Optional[Dict[str, Any]] = None
@@ -152,20 +152,43 @@ class PolicyTools:
                     ensure_ascii=False,
                 )
 
-        # 5) Constraint checks (e.g. cannot cancel a shipped order)
+        # 5) Constraint checks (e.g. cannot cancel a shipped order, cannot
+        #    cancel an appointment that is in progress, etc.)
+        #    The config specifies which param holds the status value via
+        #    constraints.status_param (defaults to checking all params against
+        #    the list when status_param is not set).
         constraints: Dict[str, Any] = spec.get("constraints", {})
         cannot_if_status_in: List[str] = constraints.get("cannot_if_status_in", [])
-        status = params.get("order_status")
-        if status and status in cannot_if_status_in:
-            return json.dumps(
-                {
-                    "decision": "DENY",
-                    "reason": (
-                        f"Cannot execute '{action_name}' when order status is '{status}'."
-                    ),
-                },
-                ensure_ascii=False,
-            )
+        if cannot_if_status_in:
+            status_param: Optional[str] = constraints.get("status_param")
+            if status_param:
+                # Check the specific status parameter
+                status = params.get(status_param)
+                if status and status in cannot_if_status_in:
+                    return json.dumps(
+                        {
+                            "decision": "DENY",
+                            "reason": (
+                                f"Cannot execute '{action_name}' when "
+                                f"'{status_param}' is '{status}'."
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+            else:
+                # No specific status_param — check all param values
+                for p_name, p_val in params.items():
+                    if isinstance(p_val, str) and p_val in cannot_if_status_in:
+                        return json.dumps(
+                            {
+                                "decision": "DENY",
+                                "reason": (
+                                    f"Cannot execute '{action_name}' when "
+                                    f"'{p_name}' is '{p_val}'."
+                                ),
+                            },
+                            ensure_ascii=False,
+                        )
 
         # All checks passed
         return json.dumps(

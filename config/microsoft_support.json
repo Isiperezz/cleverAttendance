@@ -1,0 +1,105 @@
+{
+  "empresa": "Microsoft Support",
+  "sector": "tecnología",
+  "tono_comunicacion": "profesional y resolutivo",
+  "brand": {
+    "name": "Microsoft Support",
+    "language": "es",
+    "tone": "profesional",
+    "forbidden_phrases": ["cómprate otro ordenador", "eso no es problema nuestro"]
+  },
+  "policies": {
+    "pii": {
+      "can_request_email": true,
+      "can_request_dni": false
+    },
+    "escalation": {
+      "max_turns_without_progress": 5,
+      "if_user_angry": true
+    }
+  },
+  "actions": {
+    "reset_password": {
+      "enabled": true,
+      "risk": "medium",
+      "approval": "auto",
+      "required_params": ["account_email"],
+      "constraints": {}
+    },
+    "check_subscription": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["account_email"],
+      "constraints": {}
+    },
+    "cancel_subscription": {
+      "enabled": true,
+      "risk": "high",
+      "approval": "auto",
+      "required_params": ["account_email", "subscription_name"],
+      "constraints": {
+        "cannot_if_status_in": ["cancelled", "expired"],
+        "status_param": "subscription_status"
+      }
+    },
+    "create_support_ticket": {
+      "enabled": true,
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["account_email", "issue_description"],
+      "constraints": {}
+    },
+    "request_license_transfer": {
+      "enabled": true,
+      "risk": "high",
+      "approval": "auto",
+      "required_params": ["account_email", "product_name", "new_owner_email"],
+      "constraints": {}
+    }
+  },
+  "kb": [
+    {
+      "id": "password_reset",
+      "title": "Restablecimiento de contraseña",
+      "tags": ["contraseña", "password", "reset", "acceso", "cuenta", "login"],
+      "content": "Para restablecer tu contraseña necesitamos tu email de cuenta Microsoft. Enviaremos un enlace de recuperación al email asociado. El enlace expira en 24 horas. Si no tienes acceso al email, un agente humano verificará tu identidad."
+    },
+    {
+      "id": "subscriptions",
+      "title": "Gestión de suscripciones Microsoft 365",
+      "tags": ["suscripción", "Microsoft 365", "Office", "licencia", "plan", "renovación"],
+      "content": "Puedes consultar el estado de tu suscripción Microsoft 365 con tu email de cuenta. Las suscripciones se renuevan automáticamente. Puedes cancelar antes de la renovación para evitar cargos. Los planes disponibles son: Microsoft 365 Personal, Familia, y Business."
+    },
+    {
+      "id": "license_transfer",
+      "title": "Transferencia de licencias",
+      "tags": ["transferir", "licencia", "cambiar", "propietario", "mover"],
+      "content": "Las licencias de productos Microsoft se pueden transferir a otro usuario proporcionando el email del nuevo propietario. El proceso tarda 24-48 horas. Algunos productos OEM no son transferibles."
+    },
+    {
+      "id": "support_tickets",
+      "title": "Tickets de soporte técnico",
+      "tags": ["ticket", "soporte", "problema", "error", "ayuda", "técnico"],
+      "content": "Puedes crear un ticket de soporte describiendo tu problema. Nuestro equipo técnico lo revisará y te responderá en un plazo de 24 horas para incidencias estándar, o 4 horas para incidencias críticas."
+    },
+    {
+      "id": "common_issues",
+      "title": "Problemas frecuentes",
+      "tags": ["error", "problema", "Windows", "Office", "Teams", "Outlook", "actualización"],
+      "content": "Problemas frecuentes: errores de activación de Office (reinstalar desde account.microsoft.com), problemas con Windows Update (ejecutar el solucionador de problemas), Teams sin audio (verificar permisos de micrófono). Para problemas específicos, crea un ticket de soporte."
+    }
+  ],
+  "api": {
+    "base_url": "https://mock.api",
+    "auth": { "type": "none" },
+    "timeout_s": 10,
+    "action_routes": {
+      "reset_password": { "method": "POST", "path": "/accounts/{account_email}/reset-password" },
+      "check_subscription": { "method": "GET", "path": "/accounts/{account_email}/subscriptions" },
+      "cancel_subscription": { "method": "POST", "path": "/accounts/{account_email}/subscriptions/cancel" },
+      "create_support_ticket": { "method": "POST", "path": "/support/tickets" },
+      "request_license_transfer": { "method": "POST", "path": "/licenses/transfer" }
+    }
+  }
+}

@@ -60,11 +60,16 @@ Respond with ONLY a single JSON block. No text outside the JSON.
 RULES:
 - status must reflect the actual result from action.execute_action ("ok" or "error").
 - api_response is the full response object returned by the tool, passed through unchanged.
-- user_message MUST be a warm, human-readable summary in Spanish:
-    - On success: confirm what was done (e.g. "Tu pedido #12345 ha sido cancelado correctamente.").
-    - On error: apologize and suggest next steps (e.g. "No pudimos procesar la acción. Un agente humano te ayudará.").
+- user_message MUST be a warm, human-readable summary in Spanish adapted to the
+  specific action and company context. Examples for different sectors:
+    - Ecommerce success: "Tu pedido #12345 ha sido cancelado correctamente."
+    - Healthcare success: "Tu cita de cardiología ha sido agendada para el lunes 15."
+    - Tech support success: "Hemos enviado un enlace de recuperación a tu email maria@ejemplo.com."
+    - On error: "No pudimos procesar la acción. Un agente humano te ayudará."
 - If the action tool call fails for any reason, set status=error and explain in user_message.
 - Do not repeat the raw API response in user_message — translate it into a human-friendly sentence.
+- IMPORTANT: Adapt the language and terminology to the company's sector. Do not use
+  "pedido" for a healthcare action or "cita" for an ecommerce action.
 """
 
     return ChatCompletionAgent(

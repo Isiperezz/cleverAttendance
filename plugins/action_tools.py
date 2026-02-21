@@ -1,8 +1,8 @@
-"""Action tools plugin for Hermes OS (single-tenant).
+"""Action tools plugin for Hermes OS (multi-tenant).
 
 Executes approved actions against the company's API (real or mock).
-Reads routing and auth config directly from the root of ejemploinfo.json —
-no tenant routing required.
+Reads routing and auth config from the tenant config file specified
+at construction time.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ class ActionTools:
         """Initialise the plugin.
 
         Args:
-            config_path: Path to the single-tenant JSON config file.
+            config_path: Path to the tenant JSON config file.
         """
         self._config_path = config_path
         self._cache: Optional[Dict[str, Any]] = None

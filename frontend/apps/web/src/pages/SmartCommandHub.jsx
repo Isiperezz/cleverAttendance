@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { LayoutDashboard, X, User, Bot, AlertTriangle, ShieldCheck, RotateCcw, Building2, ChevronDown, Lock } from 'lucide-react';
+import { LayoutDashboard, X, User, MessageCircle, AlertTriangle, ShieldCheck, RotateCcw, Building2, ChevronDown, Lock } from 'lucide-react';
 import pb from '@/lib/pocketbaseClient';
 import InputBar from '@/components/hub/InputBar.jsx';
 import { useToast } from '@/components/ui/use-toast';
@@ -149,7 +149,7 @@ const MessageBubble = ({ role, text, estado, isLoading }) => {
           ) : isResolution ? (
             <ShieldCheck size={14} className="text-[#00C853]" />
           ) : (
-            <Bot size={14} className="text-[#00A4EF]" />
+            <MessageCircle size={14} className="text-[#00A4EF]" />
           )}
         </div>
       )}
@@ -743,9 +743,9 @@ const SmartCommandHub = () => {
           </div>
         ) : !hasInteracted ? (
           <div className="flex flex-col items-center justify-center h-full min-h-[50vh] text-center animate-fade-in-up">
-            <Bot size={48} className="text-[#00A4EF] mb-4 opacity-60" />
+            <MessageCircle size={48} className="text-[#00A4EF] mb-4 opacity-60" />
             <p className="text-[#AAAAAA] text-base">
-              En que puedo ayudarte hoy?
+              ¿En qué puedo ayudarte hoy?
             </p>
           </div>
         ) : null}

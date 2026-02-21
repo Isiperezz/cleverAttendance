@@ -22,38 +22,40 @@
     "agendar_cita": {
       "enabled": true,
       "risk": "low",
-      "approval": "confirm",
+      "approval": "auto",
       "required_params": ["paciente_nombre", "especialidad", "fecha_preferida"],
-      "constraints": {
-        "cannot_if_status_in": []
-      }
+      "constraints": {}
     },
     "cancelar_cita": {
       "enabled": true,
       "risk": "medium",
-      "approval": "confirm",
+      "approval": "auto",
       "required_params": ["cita_id"],
       "constraints": {
-        "cannot_if_status_in": ["en_curso", "completada"]
+        "cannot_if_status_in": ["en_curso", "completada"],
+        "status_param": "cita_status"
       }
     },
-    "solicitar_historial": {
+    "consultar_resultados": {
       "enabled": true,
-      "risk": "high",
-      "approval": "2fa",
-      "required_params": ["paciente_id", "tipo_documento"],
-      "constraints": {
-        "cannot_if_status_in": []
-      }
+      "risk": "low",
+      "approval": "auto",
+      "required_params": ["paciente_nombre", "tipo_prueba"],
+      "constraints": {}
+    },
+    "solicitar_receta": {
+      "enabled": true,
+      "risk": "medium",
+      "approval": "auto",
+      "required_params": ["paciente_nombre", "medicamento"],
+      "constraints": {}
     },
     "derivar_urgencias": {
       "enabled": true,
       "risk": "high",
       "approval": "human",
       "required_params": ["paciente_nombre", "motivo_urgencia"],
-      "constraints": {
-        "cannot_if_status_in": []
-      }
+      "constraints": {}
     }
   },
   "kb": [
@@ -61,25 +63,31 @@
       "id": "politica_citas",
       "title": "Política de citas médicas",
       "tags": ["cita", "agendar", "reserva", "turno"],
-      "content": "Puedes agendar citas con 48 horas de antelación mínima. Para cancelar sin cargo debes avisar con al menos 24 horas de anticipación."
+      "content": "Puedes agendar citas con 48 horas de antelación mínima. Para cancelar sin cargo debes avisar con al menos 24 horas de anticipación. Las citas se confirman por SMS."
     },
     {
       "id": "especialidades",
       "title": "Especialidades disponibles",
       "tags": ["especialidad", "médico", "doctor", "servicio"],
-      "content": "Ofrecemos: Medicina General, Cardiología, Pediatría, Traumatología, Ginecología, Psicología y Nutrición."
+      "content": "Ofrecemos: Medicina General, Cardiología, Pediatría, Traumatología, Ginecología, Psicología y Nutrición. Horario de lunes a viernes de 8:00 a 20:00."
     },
     {
-      "id": "historial_clinico",
-      "title": "Acceso al historial clínico",
-      "tags": ["historial", "expediente", "registro", "documento"],
-      "content": "El paciente puede solicitar su historial clínico con verificación de identidad (DNI + código de autenticación enviado por SMS)."
+      "id": "resultados_pruebas",
+      "title": "Consulta de resultados de pruebas",
+      "tags": ["resultado", "prueba", "análisis", "laboratorio", "sangre"],
+      "content": "Los resultados de análisis de sangre están disponibles en 24-48 horas. Las pruebas de imagen (radiografías, ecografías) en 2-5 días. Puedes consultar tus resultados indicando tu nombre y el tipo de prueba."
+    },
+    {
+      "id": "recetas_medicas",
+      "title": "Solicitud de recetas médicas",
+      "tags": ["receta", "medicamento", "prescripción", "fármaco"],
+      "content": "Puedes solicitar la renovación de recetas para medicación habitual. El médico revisará tu historial y aprobará la receta en un plazo de 24 horas. Para medicación nueva se requiere consulta previa."
     },
     {
       "id": "urgencias",
       "title": "Protocolo de urgencias",
       "tags": ["urgencia", "emergencia", "guardia", "urgente"],
-      "content": "Ante síntomas graves llama al 112 o acude a urgencias. El agente derivará automáticamente a un médico de guardia si detecta urgencia."
+      "content": "Ante síntomas graves llama al 112 o acude a urgencias. El agente derivará automáticamente a un médico de guardia si detecta urgencia. Servicio de urgencias disponible 24/7."
     }
   ],
   "api": {
@@ -89,7 +97,8 @@
     "action_routes": {
       "agendar_cita": { "method": "POST", "path": "/citas/nueva" },
       "cancelar_cita": { "method": "POST", "path": "/citas/{cita_id}/cancelar" },
-      "solicitar_historial": { "method": "GET", "path": "/pacientes/{paciente_id}/historial" },
+      "consultar_resultados": { "method": "GET", "path": "/resultados/consulta" },
+      "solicitar_receta": { "method": "POST", "path": "/recetas/solicitar" },
       "derivar_urgencias": { "method": "POST", "path": "/urgencias/derivar" }
     }
   }

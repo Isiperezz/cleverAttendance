@@ -300,17 +300,31 @@ async def process_message(
 
         # ---- Receiver re-entry (confirmation / 2FA / denial) ----
         elif next_agent == "Receiver":
-            # In the autonomous polling context there is no human available to
-            # respond to a confirmation prompt in real time — escalate.
             new_cs = orch_json.get("input_to_next", {})
             if not isinstance(new_cs, dict):
                 new_cs = {}
             new_cs = new_cs.get("case_state", {})
             if not isinstance(new_cs, dict):
                 new_cs = {}
-            if new_cs.get("needs_confirmation") or new_cs.get("needs_2fa"):
+
+            # needs_confirmation: in the autonomous pipeline we treat the
+            # user's original request as implicit confirmation and re-route
+            # to ActionSupervisor with explicit_confirmation=true.
+            if new_cs.get("needs_confirmation"):
+                rec = case_state.get("last_receiver_output") or {}
+                us = rec.get("user_state", {})
+                us["explicit_confirmation"] = True
+                rec["user_state"] = us
+                case_state["last_receiver_output"] = rec
+                # Clear supervisor output so a fresh validation runs
+                case_state["last_supervisor_output"] = None
+                case_state["needs_confirmation"] = False
+                continue
+
+            # needs_2fa: cannot be handled autonomously — escalate
+            if new_cs.get("needs_2fa"):
                 msg = (
-                    "La solicitud requiere confirmación o 2FA del cliente. "
+                    "La solicitud requiere verificación adicional (2FA). "
                     "Un agente humano tomará el caso."
                 )
                 return (
@@ -318,7 +332,7 @@ async def process_message(
                     "requiere_humano",
                     {
                         "mensaje": msg,
-                        "escalation_reason": "needs_confirmation_or_2fa",
+                        "escalation_reason": "needs_2fa",
                         "case_state": case_state,
                         "handoff_output": {},
                         "resumen": "",
@@ -330,10 +344,12 @@ async def process_message(
                         "datos_relevantes": {},
                     },
                 )
+
             if new_cs.get("denial_reason"):
                 denial = new_cs["denial_reason"]
                 msg = f"La acción no pudo completarse: {denial}"
                 return msg, "resuelto", {"mensaje": msg, "escalation_reason": ""}
+
             msg = "No se pudo determinar el siguiente paso. Un agente humano revisará."
             return (
                 msg,
