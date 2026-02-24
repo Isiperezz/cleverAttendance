@@ -1,6 +1,6 @@
 <div align="center">
 
-# Hermes OS
+# Clever Attendance OS
 
 ### Autonomous Multi-Agent Customer Support System
 
